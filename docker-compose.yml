@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  memoria:
+    build:
+      context: ./packages/memoria-mcp
+      dockerfile: Dockerfile
+    container_name: memoria_service
+    restart: always
+    ports:
+      - "8765:8765"
+    environment:
+      - MEMORIA_HTTP_HOST=0.0.0.0
+      - MEMORIA_HTTP_PORT=8765
+      - MEMORIA_VAULT_PATH=/app/vault
+      - MEMORIA_DB_PATH=/app/vault/.memoria/index.db
+    volumes:
+      - ./vault:/app/vault
