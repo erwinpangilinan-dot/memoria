@@ -49,10 +49,18 @@ export function createMemoriaServer(store, version = '0.5.0') {
 
   server.tool(
     'memoria_graph',
-    'Entity-memory graph: nodes (entities + memories) and edges (links + co-occurrence).',
-    {},
-    async () => jsonResult(store.graph())
+    'Entity-memory graph: nodes (entities + memories) and edges (links + co-occurrence) with optional filtering.',
+    {
+      category: z.string().optional().describe('Filter by category (e.g. People, Projects, Facts, Daily, Zettels)'),
+      type: z.enum(['episodic', 'semantic']).optional().describe('Filter by memory type'),
+      query: z.string().optional().describe('Search filter query for memory content'),
+      min_weight: z.number().int().min(1).optional().describe('Minimum co-occurrence weight threshold'),
+      limit: z.number().int().min(1).max(2000).optional().describe('Max node count (default 500)'),
+    },
+    async ({ category, type, query, min_weight, limit }) =>
+      jsonResult(store.graph({ category, type, query, min_weight, limit }))
   );
+
 
   server.tool(
     'memoria_daily',

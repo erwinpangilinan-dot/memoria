@@ -354,6 +354,10 @@ export class MemoryStore {
     return consolidate(this, options);
   }
 
+  graph(options = {}) {
+    return buildGraph(this.db, options);
+  }
+
   daily(date = null) {
     const d = date || new Date().toISOString().slice(0, 10);
     const rel = `Memory/Daily/${d}.md`;

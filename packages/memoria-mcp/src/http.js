@@ -135,6 +135,32 @@ const httpServer = createServer(async (req, res) => {
     return;
   }
 
+  if (url.pathname === '/graph') {
+    if (!authorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'unauthorized' }));
+      return;
+    }
+    try {
+      const category = url.searchParams.get('category') || undefined;
+      const type = url.searchParams.get('type') || undefined;
+      const query = url.searchParams.get('query') || undefined;
+      const start_date = url.searchParams.get('start_date') || undefined;
+      const end_date = url.searchParams.get('end_date') || undefined;
+      const min_weight = Number(url.searchParams.get('min_weight')) || 1;
+      const limit = Number(url.searchParams.get('limit')) || 500;
+      const result = store.graph({ category, type, query, start_date, end_date, min_weight, limit });
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+
   if (url.pathname !== '/mcp') {
     res.writeHead(404).end();
     return;
