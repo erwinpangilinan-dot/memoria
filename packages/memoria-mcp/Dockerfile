@@ -1,4 +1,6 @@
-FROM node:20-alpine
+# node:sqlite (DatabaseSync, used by src/store.js) does not exist before 22.5 and
+# is only stable from 24, so this cannot be pinned lower.
+FROM node:24-alpine
 
 WORKDIR /app
 
