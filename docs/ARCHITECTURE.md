@@ -25,7 +25,7 @@ The [Complementary Learning Systems](https://en.wikipedia.org/wiki/Complementary
 | Biological system | Role | Memoria equivalent |
 |-------------------|------|-------------------|
 | **Hippocampus** | Fast encoding of specific episodes (what/when/where) | **Episodic** memories → `Episodes/`, `Memory/Daily/` |
-| **Neocortex** | Slow integration of general facts and schemas | **Semantic** memories → `Facts/`, `People/`, `Projects/` |
+| **Neocortex** | Slow integration of general facts and schemas | **Semantic** memories → `Facts/`, entity stubs → `Entities/` |
 | **Consolidation** (e.g. sleep) | Replay hippocampal traces into cortical knowledge | **`memoria_consolidate`** — promote aged episodic → semantic |
 
 Memoria is not a neural model. It borrows the **separation of concerns**: capture rich context quickly, distill durable facts over time, and recall using multiple signals (content, entities, recency, importance).
@@ -84,7 +84,7 @@ Time-bound, contextual traces.
 Durable facts and preferences.
 
 - **Examples:** “[[Erwin Pangilinan]] is an Engineer in the Telecom Industry”, “Favorite number is 7”
-- **Vault paths:** `Facts/slug.md`, entity stubs in `People/` or `Projects/`
+- **Vault paths:** `Facts/slug-<id prefix>.md`, entity stubs in `Entities/`
 - **When to use:** `memory_type: semantic` (default)
 
 ---
@@ -173,7 +173,7 @@ ponytail: promotion rewrites vault path to `Facts/` but leaves the old episodic 
 
 | Feature | Implementation |
 |---------|----------------|
-| **Wikilinks** | `[[Entity]]` in content → entity extraction + `People/` or `Projects/` stub with backlinks |
+| **Wikilinks** | `[[Entity]]` in content → entity extraction + `Entities/` stub with backlinks |
 | **Daily notes** | Episodic entries append to `Memory/Daily/YYYY-MM-DD.md` |
 | **Graph** | `memoria_graph` — entity↔memory edges + entity co-occurrence |
 | **Ignore rules** | `vault/.memoriaignore` — excluded from `memoria_reindex` |
@@ -231,7 +231,9 @@ Entity names are normalized lowercase. Wikilinks in content drive linking at sto
 | Consolidation is rule-based, not semantic similarity | Embedding-based merge / summarization |
 | Salience keywords are a fixed list | Learn from user `force` / reject patterns |
 | No automatic consolidation schedule | systemd timer or cron calling consolidate |
-| Entity `People/` vs `Projects/` is heuristic | Explicit type in wikilink or frontmatter |
+| Entity pages carry no type (person vs system vs place) | Explicit type in wikilink or frontmatter |
+| Title Case inference still guesses on unstructured prose | Vocabulary match against known entity names |
+| Reindex cannot tell "no entities" from "entities not recorded", so a memory with an empty `entities:` block gets re-inferred | Explicit marker in frontmatter |
 | HTTP sessions accumulate in memory | Session TTL / cleanup on `DELETE /mcp` |
 | Old episodic files after promote | Orphan cleanup in consolidate apply step |
 

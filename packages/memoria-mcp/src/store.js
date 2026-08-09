@@ -96,9 +96,15 @@ export class MemoryStore {
     }
   }
 
-  async remember(content, memoryType = 'semantic', importance = 'medium', force = false) {
+  async remember(
+    content,
+    memoryType = 'semantic',
+    importance = 'medium',
+    force = false,
+    { inferEntities = true } = {}
+  ) {
     const trimmed = content.trim();
-    const gate = evaluateSalience(trimmed, { importance, memoryType, force });
+    const gate = evaluateSalience(trimmed, { importance, memoryType, force, inferEntities });
     if (!gate.store) {
       return {
         stored: false,

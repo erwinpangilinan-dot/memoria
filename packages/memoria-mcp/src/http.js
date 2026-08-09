@@ -124,7 +124,8 @@ const httpServer = createServer(async (req, res) => {
         body.content,
         body.memory_type || 'semantic',
         body.importance || 'medium',
-        body.force || false
+        body.force || false,
+        { inferEntities: body.infer_entities !== false }
       );
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(result));

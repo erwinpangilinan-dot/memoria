@@ -115,10 +115,40 @@ cp vault/.memoriaignore.example vault/.memoriaignore   # optional
 vault/
 ├── Episodes/     # time-bound (keys location, today's events)
 ├── Facts/        # durable facts (birthdays, preferences)
-├── People/
-├── Projects/
+├── Entities/     # stub page per entity, with backlinks
 └── Memory/Daily/
 ```
+
+One memory is one file. The filename is a slug of the content plus a short id
+suffix, because the slug alone truncates and collides for memories that share a
+prefix (every chunk of one ingested document, for example).
+
+### Entities
+
+`[[Wikilinks]]` and `@mentions` are authoritative. Without them the server falls
+back to guessing entities from runs of Title Case words, which is lossy on
+technical documents: headings and sentence openers look exactly like names. Pass
+`infer_entities: false` when storing bulk or machine-generated text and name the
+entities yourself.
+
+Entity pages all live in `Entities/`. The server does not try to tell a person
+from a system or a place, so it does not sort them into `People/` and `Projects/`
+the way earlier versions did.
+
+### Repairing an older vault
+
+`scripts/reconcile-vault.mjs` rebuilds the entity index and the markdown files
+from the SQLite index using the current rules. It reports by default and only
+writes with `--apply`:
+
+```bash
+node scripts/reconcile-vault.mjs                                    # report
+node scripts/reconcile-vault.mjs --keep "wind river,red hat" --apply
+```
+
+`--keep` protects established entity names that the stricter rules would drop
+from documents already stored. Run `memoria_reindex` first if the vault has hand
+edits that are not indexed yet, since the index is treated as the source of truth.
 
 ## Environment
 

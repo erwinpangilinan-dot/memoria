@@ -50,6 +50,7 @@ Store a memory after salience gating.
 | `memory_type` | `episodic` \| `semantic` | `semantic` | Episodic → `Episodes/YYYY-MM-DD-*.md` |
 | `importance` | `low` \| `medium` \| `high` | `medium` | `high` bypasses gate |
 | `force` | boolean | `false` | Bypass salience gate |
+| `infer_entities` | boolean | `true` | Guess entities from Title Case prose. Set `false` for bulk or machine-generated documents and supply `[[wikilinks]]` instead |
 
 **Stored response:** `{ stored: true, id, type, importance, salience_score, entities, vault_path, created_at }`
 
@@ -146,14 +147,13 @@ Keywords: `birthday`, `anniversary`, `allergic`, `allergy`, `prefers`, `favorite
 vault/
 ├── Episodes/     # time-bound
 ├── Facts/        # durable
-├── People/
-├── Projects/
+├── Entities/     # stub page per entity, with backlinks
 └── Memory/Daily/
 ```
 
 Each stored memory writes a markdown file with YAML frontmatter (`id`, `type`, `importance`, `created_at`, `entities`).
 
-Episodic memories also append to `Memory/Daily/YYYY-MM-DD.md`. Entities get stub pages in `People/` or `Projects/` with backlinks.
+Episodic memories also append to `Memory/Daily/YYYY-MM-DD.md`. Entities get stub pages in `Entities/` with backlinks.
 
 ### .memoriaignore
 

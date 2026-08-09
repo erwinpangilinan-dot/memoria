@@ -2,12 +2,16 @@ import { extractEntities, hasSalienceSignals } from './entities.js';
 
 const THRESHOLD = 0.45;
 
-export function evaluateSalience(content, { importance = 'medium', memoryType = 'semantic', force = false }) {
+export function evaluateSalience(
+  content,
+  { importance = 'medium', memoryType = 'semantic', force = false, inferEntities = true }
+) {
+  const options = { inferTitleCase: inferEntities };
   if (force || importance === 'high') {
-    return { store: true, score: 1, reason: 'explicit', entities: extractEntities(content) };
+    return { store: true, score: 1, reason: 'explicit', entities: extractEntities(content, options) };
   }
 
-  const entities = extractEntities(content);
+  const entities = extractEntities(content, options);
   const words = content.trim().split(/\s+/).filter(Boolean).length;
   let score = 0;
 

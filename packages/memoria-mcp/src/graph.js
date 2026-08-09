@@ -1,8 +1,8 @@
 function getCategory(vaultPath) {
   if (!vaultPath) return 'General';
-  if (vaultPath.startsWith('People/')) return 'People';
-  if (vaultPath.startsWith('Projects/')) return 'Projects';
   if (vaultPath.startsWith('Facts/')) return 'Facts';
+  if (vaultPath.startsWith('Episodes/')) return 'Episodes';
+  if (vaultPath.startsWith('Entities/')) return 'Entities';
   if (vaultPath.startsWith('Memory/Daily/')) return 'Daily';
   if (vaultPath.startsWith('Zettels/') || vaultPath.startsWith('References/')) return 'Zettels';
   return 'General';

@@ -10,23 +10,29 @@ export function slugify(text, maxLen = 48) {
   return (slug.slice(0, maxLen).replace(/-$/, '') || 'memory');
 }
 
-export function entityDir(entityName) {
-  const n = normalizeEntity(entityName);
-  if (/\bproject\b/.test(n) || n.endsWith(' project')) return 'Projects';
-  return 'People';
-}
+// Entity pages used to be split between People/ and Projects/ by guessing on the
+// name, which filed everything without the literal word "project" as a person.
+// The server cannot tell a person from a system or a place, so it no longer tries.
+export const ENTITY_DIR = 'Entities';
 
 export function entityPageRel(entityName) {
-  return `${entityDir(entityName)}/${slugify(entityName)}.md`;
+  return `${ENTITY_DIR}/${slugify(entityName)}.md`;
+}
+
+export function memoryFileRel(memoryType, content, memoryId, createdAt = new Date()) {
+  // The slug is a truncation of the content, so memories that share a prefix --
+  // every chunk of one ingested document, for instance -- collide and overwrite
+  // each other on disk. A short id suffix keeps one file per memory.
+  const slug = slugify(content);
+  const suffix = String(memoryId).slice(0, 8);
+  return memoryType === 'episodic'
+    ? `Episodes/${createdAt.toISOString().slice(0, 10)}-${slug}-${suffix}.md`
+    : `Facts/${slug}-${suffix}.md`;
 }
 
 export function writeMemoryFile(vault, memoryType, content, importance, memoryId, entities = []) {
   const now = new Date();
-  const slug = slugify(content);
-  const rel =
-    memoryType === 'episodic'
-      ? `Episodes/${now.toISOString().slice(0, 10)}-${slug}.md`
-      : `Facts/${slug}.md`;
+  const rel = memoryFileRel(memoryType, content, memoryId, now);
 
   const path = join(vault, rel);
   mkdirSync(dirname(path), { recursive: true });

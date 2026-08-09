@@ -16,9 +16,25 @@ export function createMemoriaServer(store, version = '0.5.0') {
       memory_type: z.enum(['episodic', 'semantic']).optional(),
       importance: z.enum(['low', 'medium', 'high']).optional(),
       force: z.boolean().optional().describe('Bypass salience gate'),
+      infer_entities: z
+        .boolean()
+        .optional()
+        .describe(
+          'Guess entities from Title Case prose (default true). Set false for bulk or machine-generated documents and supply [[wikilinks]] instead.'
+        ),
     },
-    async ({ content, memory_type = 'semantic', importance = 'medium', force = false }) =>
-      jsonResult(await store.remember(content, memory_type, importance, force))
+    async ({
+      content,
+      memory_type = 'semantic',
+      importance = 'medium',
+      force = false,
+      infer_entities = true,
+    }) =>
+      jsonResult(
+        await store.remember(content, memory_type, importance, force, {
+          inferEntities: infer_entities,
+        })
+      )
   );
 
   server.tool(
@@ -51,7 +67,10 @@ export function createMemoriaServer(store, version = '0.5.0') {
     'memoria_graph',
     'Entity-memory graph: nodes (entities + memories) and edges (links + co-occurrence) with optional filtering.',
     {
-      category: z.string().optional().describe('Filter by category (e.g. People, Projects, Facts, Daily, Zettels)'),
+      category: z
+        .string()
+        .optional()
+        .describe('Filter by category (e.g. Entity, Facts, Episodes, Entities, Daily, Zettels)'),
       type: z.enum(['episodic', 'semantic']).optional().describe('Filter by memory type'),
       query: z.string().optional().describe('Search filter query for memory content'),
       min_weight: z.number().int().min(1).optional().describe('Minimum co-occurrence weight threshold'),

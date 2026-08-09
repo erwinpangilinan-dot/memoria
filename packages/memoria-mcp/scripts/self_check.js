@@ -48,8 +48,8 @@ try {
     throw new Error(`embeddings: ${JSON.stringify(st.embeddings)}`);
   }
 
-  const peoplePage = join(vault, 'People', 'sarah.md');
-  if (!existsSync(peoplePage)) throw new Error('missing People/sarah.md');
+  const entityPage = join(vault, 'Entities', 'sarah.md');
+  if (!existsSync(entityPage)) throw new Error('missing Entities/sarah.md');
 
   console.log('self_check: ok');
 } finally {
