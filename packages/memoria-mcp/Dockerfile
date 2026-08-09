@@ -1,6 +1,8 @@
-# node:sqlite (DatabaseSync, used by src/store.js) does not exist before 22.5 and
-# is only stable from 24, so this cannot be pinned lower.
-FROM node:24-alpine
+# node:sqlite (DatabaseSync in src/store.js) does not exist before 22.5, so this
+# cannot be pinned lower. Debian rather than Alpine because sqlite-vec ships
+# glibc-only prebuilt binaries and @xenova/transformers pulls in onnxruntime-node,
+# and neither loads against musl.
+FROM node:22-slim
 
 WORKDIR /app
 
