@@ -2,8 +2,12 @@
 vault/.memoria/
 vault/.brain/
 
-# Personal semantic memories — local only, never push to GitHub
+# Personal memories and the entity pages derived from them — local only, never
+# push to GitHub. Facts/ was already excluded; the rest is the same live data.
 vault/Facts/
+vault/Episodes/
+vault/Entities/
+vault/Memory/Daily/
 
 # Node
 packages/memoria-mcp/node_modules/
