@@ -67,6 +67,13 @@ CREATE TABLE IF NOT EXISTS memory_entities (
 
 const IMPORTANCE_WEIGHT = { high: 1, medium: 0.55, low: 0.25 };
 const VERSION = '0.5.0';
+// Vector hits below this cosine similarity are unrelated and never returned.
+const MIN_VECTOR_SIM = 0.3;
+const STOPWORDS = new Set([
+  'a', 'an', 'and', 'are', 'at', 'be', 'by', 'can', 'do', 'does', 'for', 'from', 'how',
+  'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'which',
+  'with', 'we', 'you', 'this', 'that', 'there', 'was', 'were', 'will', 'should', 'would',
+]);
 
 export class MemoryStore {
   constructor(dbFile, vault) {
@@ -198,7 +205,8 @@ export class MemoryStore {
       pool.set(row.id, row);
     }
     for (const row of this.entityCandidates(tokens, memoryType, limit * 3)) {
-      pool.set(row.id, { ...row, entity_match: true });
+      // Keep any FTS score already on this row instead of overwriting it.
+      pool.set(row.id, { ...row, ...(pool.get(row.id) ?? {}), entity_match: true });
     }
     if (this.vectorsReady) {
       const queryVector = await embedText(query);
@@ -210,12 +218,16 @@ export class MemoryStore {
     }
     if (pool.size === 0) {
       for (const row of this.likeCandidates(query, memoryType, limit)) {
-        pool.set(row.id, row);
+        pool.set(row.id, { ...row, like_match: true });
       }
     }
 
-    const ranked = [...pool.values()]
-      .map((row) => this.scoreRow(row, tokens))
+    const rows = [...pool.values()];
+    // bm25() is negative and more negative means a better match; normalize against the best one.
+    const maxBm25 = Math.max(0, ...rows.map((r) => (r.fts_raw != null ? -r.fts_raw : 0)));
+    const ranked = rows
+      .map((row) => this.scoreRow(row, tokens, maxBm25))
+      .filter((row) => row.relevant)
       .sort((a, b) => b.score - a.score)
       .slice(0, limit);
 
@@ -272,7 +284,7 @@ export class MemoryStore {
     const placeholders = tokens.map(() => '?').join(', ');
     let sql = `
       SELECT DISTINCT m.id, m.type, m.content, m.importance, m.vault_path, m.created_at,
-             0 AS fts_raw
+             NULL AS fts_raw
       FROM memories m
       JOIN memory_entities me ON me.memory_id = m.id
       JOIN entities e ON e.id = me.entity_id
@@ -290,7 +302,7 @@ export class MemoryStore {
 
   likeCandidates(query, memoryType, cap) {
     let sql = `
-      SELECT id, type, content, importance, vault_path, created_at, 0 AS fts_raw
+      SELECT id, type, content, importance, vault_path, created_at, NULL AS fts_raw
       FROM memories WHERE content LIKE ?
     `;
     const params = [`%${query.trim()}%`];
@@ -303,22 +315,28 @@ export class MemoryStore {
     return this.db.prepare(sql).all(...params);
   }
 
-  scoreRow(row, queryTokens) {
-    const ftsNorm = row.fts_raw != null ? 1 / (1 + Math.abs(row.fts_raw)) : 0.15;
+  scoreRow(row, queryTokens, maxBm25 = 0) {
+    const ftsNorm = row.fts_raw != null && maxBm25 > 0 ? -row.fts_raw / maxBm25 : 0;
     const importance = IMPORTANCE_WEIGHT[row.importance] ?? 0.5;
     const recency = recencyBoost(row.created_at);
     const entityBoost = this.entityBoost(row.id, queryTokens);
-    const vectorNorm =
-      row.vector_distance != null ? 1 / (1 + Math.max(0, row.vector_distance)) : 0;
-    const score =
-      this.vectorsReady && row.vector_distance != null
-        ? ftsNorm * 0.35 +
-          entityBoost * 0.25 +
-          vectorNorm * 0.2 +
-          recency * 0.12 +
-          importance * 0.08
-        : ftsNorm * 0.45 + entityBoost * 0.3 + recency * 0.15 + importance * 0.1;
-    return { ...row, score: Math.round(score * 10000) / 10000 };
+    // Embeddings are L2-normalized, so cosine similarity = 1 - d^2 / 2.
+    const hasVector = this.vectorsReady && row.vector_distance != null;
+    const vectorSim = hasVector ? Math.max(0, 1 - row.vector_distance ** 2 / 2) : 0;
+    // A single shared word (e.g. "recipe" in "firmware_recipes") is not a real match:
+    // keyword hits must cover at least half of the query's meaningful words.
+    const terms = queryTokens.filter((t) => !STOPWORDS.has(t));
+    const words = new Set(row.content.toLowerCase().match(/\w+/g) || []);
+    const coverage = terms.length ? terms.filter((t) => words.has(t)).length / terms.length : 0;
+    const relevant =
+      (ftsNorm > 0 && coverage >= 0.5) ||
+      entityBoost > 0 ||
+      row.like_match === true ||
+      vectorSim >= MIN_VECTOR_SIM;
+    const score = hasVector
+      ? ftsNorm * 0.35 + entityBoost * 0.25 + vectorSim * 0.25 + recency * 0.1 + importance * 0.05
+      : ftsNorm * 0.5 + entityBoost * 0.3 + recency * 0.12 + importance * 0.08;
+    return { ...row, score: Math.round(score * 10000) / 10000, relevant };
   }
 
   entityBoost(memoryId, queryTokens) {
@@ -411,7 +429,7 @@ function recencyBoost(iso) {
 }
 
 function ftsQueryFromText(text) {
-  const tokens = text.toLowerCase().match(/\w+/g) || [];
+  const tokens = (text.toLowerCase().match(/\w+/g) || []).filter((t) => !STOPWORDS.has(t));
   if (tokens.length === 0) return '""';
   return tokens
     .slice(0, 12)
