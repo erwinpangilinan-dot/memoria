@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createMemoriaServer } from './create-server.js';
+import { answer } from './answer.js';
 import { dbPath, httpHost, httpPort, httpToken, vaultPath } from './config.js';
 import { MemoryStore } from './store.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -100,6 +101,30 @@ const httpServer = createServer(async (req, res) => {
       const results = await store.recall(q, limit, type);
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(results));
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: err.message }));
+    }
+    return;
+  }
+
+  // POST /answer — agentic RAG answer (plan → retrieve → cited compose)
+  if (url.pathname === '/answer' && req.method === 'POST') {
+    if (!authorized(req)) {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'unauthorized' }));
+      return;
+    }
+    try {
+      const body = await readBody(req);
+      if (typeof body?.question !== 'string' || body.question.trim() === '') {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'question is required' }));
+        return;
+      }
+      const result = await answer(store, body.question, body.limit ? { limit: body.limit } : {});
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
     } catch (err) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: err.message }));

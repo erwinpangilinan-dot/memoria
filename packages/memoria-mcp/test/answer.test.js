@@ -110,6 +110,12 @@ test('overlapping recall results dedupe by id keeping the best score', async () 
   assert.equal(result.citations[0].score, 0.8);
 });
 
+test('empty or whitespace question throws question is required', async () => {
+  const store = stubStore({}, {});
+  await assert.rejects(answer(store, ''), /question is required/);
+  await assert.rejects(answer(store, '   '), /question is required/);
+});
+
 test('chatCompletion posts to the endpoint and returns the completion text', async () => {
   const calls = [];
   const fetchImpl = async (url, init) => {

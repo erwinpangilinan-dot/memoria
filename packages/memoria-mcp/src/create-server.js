@@ -1,5 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { answer } from './answer.js';
 
 export function jsonResult(data) {
   return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
@@ -47,6 +48,17 @@ export function createMemoriaServer(store, version = '0.5.0') {
     },
     async ({ query, limit = 8, memory_type }) =>
       jsonResult(await store.recall(query, limit, memory_type ?? null))
+  );
+
+  server.tool(
+    'memoria_answer',
+    'Answer a question end-to-end from memory: plans sub-queries, loops retrieval, and returns a synthesized answer with citations.',
+    {
+      question: z.string(),
+      limit: z.number().int().min(1).max(20).optional(),
+    },
+    async ({ question, limit }) =>
+      jsonResult(await answer(store, question, limit ? { limit } : {}))
   );
 
   server.tool(
