@@ -124,7 +124,16 @@ Returns `{ scanned, added, updated, skipped, indexed_ids, ignored_patterns }`.
 | `dry_run` | boolean | `true` |
 | `min_age_days` | int 1–365 | `7` |
 
-Finds duplicate content and aged episodic memories to promote to semantic. Set `dry_run: false` to apply.
+Finds duplicate content and aged episodic memories to promote to semantic. Set `dry_run: false` to apply. Deduped memories are fully removed (row + vault file), so a later reindex cannot resurrect them.
+
+### memoria_forget
+
+| Param | Type | Default |
+|-------|------|---------|
+| `ids` | string[] (min 1) | required |
+| `dry_run` | boolean | `true` |
+
+Deletes memories permanently: the DB row, FTS/vector entries (via triggers), entity links, and the vault markdown file. Dry-run returns `{ dry_run: true, would_delete: [{ id, type, importance, vault_path, created_at, content_preview }], missing }`; apply returns `{ dry_run: false, deleted, results: [{ id, status, file_removed }] }`. Unknown IDs are reported as `not_found`, not fatal. Find IDs with `memoria_recall` / `memoria_entity`.
 
 ## Salience gate (threshold 0.45)
 

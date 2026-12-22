@@ -108,5 +108,18 @@ export function createMemoriaServer(store, version = '0.5.0') {
       jsonResult(store.runConsolidate({ dry_run, min_age_days }))
   );
 
+  server.tool(
+    'memoria_forget',
+    'Delete memories to sanitize the vault: removes the DB row, FTS/vector entries (via triggers), entity links, and the markdown file. Dry-run by default; pass dry_run:false to delete for real.',
+    {
+      ids: z
+        .array(z.string().min(1))
+        .min(1)
+        .describe('Memory IDs to delete (find them with memoria_recall / memoria_entity)'),
+      dry_run: z.boolean().optional().describe('Preview matches without deleting (default true)'),
+    },
+    async ({ ids, dry_run = true }) => jsonResult(store.forget(ids, { dryRun: dry_run }))
+  );
+
   return server;
 }

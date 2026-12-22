@@ -205,6 +205,7 @@ Install: `./scripts/install-memoria-service.sh`
 | `memoria_daily` | Read episodic daily log |
 | `memoria_reindex` | Vault → index sync |
 | `memoria_consolidate` | Episodic → semantic promotion |
+| `memoria_forget` | Sanitize (hard-delete row + links + vault file) |
 | `memoria_status` | Health / counts |
 
 Agent workflows: `.cursor/skills/memoria/SKILL.md`

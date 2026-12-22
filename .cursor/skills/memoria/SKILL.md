@@ -77,13 +77,14 @@ Use when setup is new or recall returns nothing unexpectedly.
 | `memoria_daily` | Read daily log note (`Memory/Daily/YYYY-MM-DD.md`) |
 | `memoria_reindex` | Sync human-edited vault files into SQLite |
 | `memoria_consolidate` | Preview/run dedupe + episodic→semantic promotion |
+| `memoria_forget` | Delete memories to sanitize the vault (dry-run by default) |
 
 ## Vault UX (Phase 4)
 
 - **Episodic** memories append to `Memory/Daily/YYYY-MM-DD.md`; entities get pages under `Entities/`
 - **`.memoriaignore`** at vault root excludes paths from `memoria_reindex` (see `vault/.memoriaignore.example`)
 - **Session hooks** — global `~/.cursor/hooks.json` via `scripts/install-global-cursor.sh`; `sessionStart` auto-recalls into `vault/.memoria/session-context.md`; `sessionEnd` logs daily note
-- Run **`memoria_consolidate`** periodically (`dry_run: false` to apply)
+- Run **`memoria_consolidate`** periodically (`dry_run: false` to apply); use **`memoria_forget`** to delete stale or irrelevant memories — preview first (`dry_run: true` is the default), then apply
 
 ## Do not
 

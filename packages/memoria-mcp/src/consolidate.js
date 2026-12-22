@@ -1,4 +1,5 @@
 import { writeMemoryFile } from './vault.js';
+import { deleteMemory } from './forget.js';
 
 export function consolidate(store, { dry_run = true, min_age_days = 7 } = {}) {
   const actions = [];
@@ -57,7 +58,9 @@ export function consolidate(store, { dry_run = true, min_age_days = 7 } = {}) {
   for (const act of actions) {
     if (act.action === 'dedupe') {
       for (const id of act.remove) {
-        store.db.prepare('DELETE FROM memories WHERE id = ?').run(id);
+        // deleteMemory also removes entity links + the vault file, so a later
+        // reindex cannot resurrect the deduped duplicate.
+        deleteMemory(store.db, store.vaultPath, id);
         applied++;
       }
       continue;

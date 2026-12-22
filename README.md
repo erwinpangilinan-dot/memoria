@@ -108,6 +108,7 @@ cp vault/.memoriaignore.example vault/.memoriaignore   # optional
 | `memoria_daily` | Read today's daily note (`Memory/Daily/`) |
 | `memoria_reindex` | Sync vault markdown → SQLite (`.memoriaignore`) |
 | `memoria_consolidate` | Dedupe + promote aged episodic → semantic |
+| `memoria_forget` | Delete memories to sanitize the vault (dry-run by default) |
 
 ## Memoria layout (`vault/`)
 

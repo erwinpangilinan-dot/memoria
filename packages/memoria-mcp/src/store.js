@@ -9,6 +9,7 @@ import { evaluateSalience } from './gate.js';
 import { appendDailyNote, ensureEntityPage, writeMemoryFile } from './vault.js';
 import { buildGraph } from './graph.js';
 import { consolidate } from './consolidate.js';
+import { forgetMemories } from './forget.js';
 import { reindexVault } from './reindex.js';
 import {
   embeddingCount,
@@ -376,6 +377,10 @@ export class MemoryStore {
 
   runConsolidate(options = {}) {
     return consolidate(this, options);
+  }
+
+  forget(ids, options = {}) {
+    return forgetMemories(this.db, this.vaultPath, ids, options);
   }
 
   graph(options = {}) {
