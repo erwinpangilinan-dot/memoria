@@ -40,5 +40,7 @@
   { "category": "negative", "query": "football match score last night", "expect": null },
   { "category": "negative", "query": "how to change a bicycle tire", "expect": null },
   { "category": "negative", "query": "python list comprehension syntax", "expect": null },
-  { "category": "negative-hard", "query": "kubernetes cluster autoscaling on AWS EKS", "expect": null }
+  { "category": "negative-hard", "query": "kubernetes cluster autoscaling on AWS EKS", "expect": null },
+  { "category": "fact", "query": "what cycling script ships in the HPE firmware package", "expect": "run_cycling_5x.sh" },
+  { "category": "record", "query": "did the subcloud precheck for 29991573162 pass", "expect": "precheck passed" }
 ]

@@ -1,0 +1,23 @@
+# Eval/sandbox image: same runtime as the service image (Debian for
+# sqlite-vec glibc prebuilds + onnxruntime-node) but also ships scripts/ and
+# eval/ so the golden-set harness, rechunk tooling, and diagnostics can run
+# against a mounted vault without touching the service container.
+#
+#   docker build -f Dockerfile.eval -t memoria-eval .
+#   docker run --rm -v <vault>:/vault -e MEMORIA_VAULT_PATH=/vault \
+#     -e MEMORIA_DB_PATH=/vault/.memoria/index.db -e MEMORIA_EMBEDDINGS=auto \
+#     memoria-eval node scripts/eval-recall.js
+FROM node:22-slim
+
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci --omit=dev
+
+COPY src ./src
+COPY scripts ./scripts
+COPY eval ./eval
+
+ENV NODE_ENV=production
+ENV MEMORIA_VAULT_PATH=/app/vault
+ENV MEMORIA_DB_PATH=/app/vault/.memoria/index.db
