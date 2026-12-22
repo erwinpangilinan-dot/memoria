@@ -47,3 +47,15 @@ export function embeddingsEnabled() {
 export function embedModel() {
   return process.env.MEMORIA_EMBED_MODEL || 'Xenova/all-MiniLM-L6-v2';
 }
+
+export function llmBaseUrl() {
+  return process.env.MEMORIA_LLM_BASE_URL || 'http://192.168.1.97:8081/v1';
+}
+
+export function llmModel() {
+  return process.env.MEMORIA_LLM_MODEL || 'qwen4-35b-a3b-iq4';
+}
+
+export function llmApiKey() {
+  return process.env.MEMORIA_LLM_API_KEY || null;
+}
