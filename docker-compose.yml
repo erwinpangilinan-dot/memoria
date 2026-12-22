@@ -14,5 +14,9 @@ services:
       - MEMORIA_HTTP_PORT=8765
       - MEMORIA_VAULT_PATH=/app/vault
       - MEMORIA_DB_PATH=/app/vault/.memoria/index.db
+      # Agentic /answer LLM (LAN Strata, OpenAI-compatible). Values, not secrets.
+      - MEMORIA_LLM_BASE_URL=http://192.168.1.97:8081/v1
+      - MEMORIA_LLM_MODEL=qwen4-35b-a3b-iq4
+      # - MEMORIA_LLM_API_KEY=...  # set only if the endpoint ever requires auth
     volumes:
       - ./vault:/app/vault
