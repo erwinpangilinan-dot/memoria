@@ -12,5 +12,8 @@ vault/Memory/Daily/
 # Node
 packages/memoria-mcp/node_modules/
 
+# Local secrets (e.g. MEMORIA_LLM_API_KEY for docker compose substitution)
+.env
+
 # OS
 .DS_Store
