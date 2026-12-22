@@ -17,6 +17,8 @@ services:
       # Agentic /answer LLM (LAN Strata, OpenAI-compatible). Values, not secrets.
       - MEMORIA_LLM_BASE_URL=http://192.168.1.97:8081/v1
       - MEMORIA_LLM_MODEL=qwen4-35b-a3b-iq4
-      # - MEMORIA_LLM_API_KEY=...  # set only if the endpoint ever requires auth
+      # Strata requires auth: key comes from the project .env (gitignored),
+      # never committed. Empty -> no Authorization header sent.
+      - MEMORIA_LLM_API_KEY=${MEMORIA_LLM_API_KEY:-}
     volumes:
       - ./vault:/app/vault
