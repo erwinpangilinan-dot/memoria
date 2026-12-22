@@ -92,10 +92,10 @@ test('retrieval loop stops early when a round adds nothing new', async () => {
   assert.equal(result.rounds, 1);
 });
 
-test('a failing chat call surfaces an honest error naming the endpoint', async () => {
+test('a failing chat call propagates — answer never fabricates a fallback', async () => {
   const store = stubStore({}, {});
   const downChat = async () => { throw new Error('fetch failed'); };
-  await assert.rejects(answer(store, 'anything'), /192\.168\.1\.97/);
+  await assert.rejects(answer(store, 'anything', { chat: downChat }), /fetch failed/);
 });
 
 test('overlapping recall results dedupe by id keeping the best score', async () => {
@@ -155,10 +155,78 @@ test('chatCompletion names the endpoint when the request fails', async () => {
   );
 });
 
-test('chatCompletion names the endpoint on a bad HTTP status', async () => {
+test('chatCompletion reports HTTP 401 with the API-key fix path', async () => {
+  const fetchImpl = async () => ({ ok: false, status: 401 });
+  await assert.rejects(
+    chatCompletion([{ role: 'user', content: 'ping' }], { fetchImpl }),
+    /HTTP 401[\s\S]*MEMORIA_LLM_API_KEY/,
+  );
+});
+
+test('chatCompletion reports HTTP 404 with the model fix path', async () => {
   const fetchImpl = async () => ({ ok: false, status: 404 });
   await assert.rejects(
     chatCompletion([{ role: 'user', content: 'ping' }], { fetchImpl }),
-    /192\.168\.1\.97/,
+    /HTTP 404[\s\S]*MEMORIA_LLM_MODEL/,
   );
+});
+
+test('chatCompletion flags an unusable 200 response instead of calling it unreachable', async () => {
+  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: null } }] }) });
+  await assert.rejects(
+    chatCompletion([{ role: 'user', content: 'ping' }], { fetchImpl }),
+    /unusable response/,
+  );
+});
+
+test('a non-numeric limit falls back to the default instead of silently answering no_results', async () => {
+  const log = [];
+  const rows = Array.from({ length: 10 }, (_, i) => mem(`m${i + 1}`, `note number ${i + 1}`, 0.5));
+  const store = stubStore({ 'ten notes': rows }, {});
+  const chat = stubChat(
+    '{"queries": ["ten notes"]}',
+    `All ten: ${rows.map((_, i) => `[${i + 1}]`).join(' ')}`,
+    log,
+  );
+  const result = await answer(store, 'What notes exist?', { chat, limit: 'abc' });
+  assert.equal(result.no_results, false);
+  assert.equal(result.citations.length, 8); // DEFAULT_LIMIT, not slice(0, 'abc') -> 0
+});
+
+test('an oversized limit is clamped to the schema maximum of 20', async () => {
+  const log = [];
+  const rows = Array.from({ length: 25 }, (_, i) => mem(`m${i + 1}`, `note number ${i + 1}`, 0.5));
+  const store = stubStore({ 'many notes': rows }, {});
+  const chat = stubChat(
+    '{"queries": ["many notes"]}',
+    `All: ${rows.map((_, i) => `[${i + 1}]`).join(' ')}`,
+    log,
+  );
+  const result = await answer(store, 'What notes exist?', { chat, limit: 100 });
+  assert.equal(result.citations.length, 20); // clamped, not 25
+});
+
+test('entity expansion handles the real {entity, memories} shape and cites score-null rows', async () => {
+  const log = [];
+  const composeSeen = [];
+  const chat = async (messages) => {
+    const text = messages.map((m) => m.content).join('\n');
+    const kind = text.includes('queries') ? 'plan' : 'compose';
+    log.push(kind);
+    if (kind === 'compose') composeSeen.push(text);
+    return kind === 'plan' ? '{"queries": ["nightly topic"]}' : 'First note [1] and the linked memory [2].';
+  };
+  const store = {
+    async recall() { return [mem('m1', 'Nightly Backup Job runs after midnight', 0.6)]; },
+    async entity(name) {
+      return {
+        entity: name,
+        memories: [{ id: 'm2', type: 'semantic', content: 'linked memory for the job', importance: 'medium', vault_path: 'vault/m2.md', created_at: '2026-12-01T00:00:00.000Z', score: null }],
+      };
+    },
+  };
+  const result = await answer(store, 'What runs after midnight?', { chat });
+  assert.equal(result.rounds, 2); // the expansion round ran
+  assert.ok(composeSeen[0].includes('id=m2')); // the expanded row reached compose
+  assert.equal(result.citations[1].score, null); // entity rows carry no score — honest, not fabricated
 });

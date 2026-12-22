@@ -7,8 +7,16 @@ const RECALL_LIMIT = 8;
 const MAX_ROUNDS = 3;
 const MAX_ENTITY_LOOKUPS = 3;
 const DEFAULT_LIMIT = 8;
+const MAX_LIMIT = 20; // mirrors the MCP tool schema's zod bounds (create-server.js)
 
 const scoreOf = (row) => (typeof row.score === 'number' ? row.score : -1);
+
+/** Coerce an untrusted limit: garbage/negative -> default; clamp to 1..MAX_LIMIT. */
+const limitOf = (v) => {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 1) return DEFAULT_LIMIT;
+  return Math.min(MAX_LIMIT, Math.floor(n));
+};
 
 function excerpt(content) {
   return String(content ?? '').slice(0, EXCERPT);
@@ -39,26 +47,47 @@ export async function chatCompletion(messages, opts = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
+  // Network-level failure: the endpoint itself could not be reached.
   const unreachable = (cause) =>
     new Error(
       `Memoria LLM endpoint unreachable at ${url} (check Strata is running, or set MEMORIA_LLM_BASE_URL / MEMORIA_LLM_MODEL)`,
       { cause },
     );
+  // The endpoint answered but rejected the request: name the status and the fix path.
+  const rejected = (res) => {
+    const hint =
+      res.status === 401 || res.status === 403
+        ? 'set MEMORIA_LLM_API_KEY'
+        : res.status === 404
+          ? 'check MEMORIA_LLM_MODEL'
+          : 'check MEMORIA_LLM_BASE_URL / MEMORIA_LLM_MODEL';
+    return new Error(
+      `Memoria LLM at ${url} responded HTTP ${res.status} — the endpoint is up but rejected the request (${hint})`,
+    );
+  };
 
+  let res;
   try {
-    const res = await fetchImpl(url, {
+    res = await fetchImpl(url, {
       method: 'POST',
       headers,
       body: JSON.stringify({ model, messages, temperature: 0.2 }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  } catch (err) {
+    throw unreachable(err);
+  }
+  if (!res.ok) throw rejected(res);
+  try {
     const data = await res.json();
     const content = data?.choices?.[0]?.message?.content;
     if (typeof content !== 'string') throw new Error('no completion text in response');
     return content;
   } catch (err) {
-    throw unreachable(err);
+    throw new Error(
+      `Memoria LLM at ${url} returned an unusable response (${err.message})`,
+      { cause: err },
+    );
   }
 }
 
@@ -169,7 +198,7 @@ function validateCitations(text, candidates) {
 export async function answer(store, question, options = {}) {
   const trimmed = String(question ?? '').trim();
   if (trimmed === '') throw new Error('question is required');
-  const limit = options.limit ?? DEFAULT_LIMIT;
+  const limit = limitOf(options.limit);
   const maxRounds = options.maxRounds ?? MAX_ROUNDS;
   const chat = options.chat ?? chatCompletion;
 
