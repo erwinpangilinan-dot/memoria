@@ -21,12 +21,13 @@ services:
       # never committed. Empty -> no Authorization header sent.
       - MEMORIA_LLM_API_KEY=${MEMORIA_LLM_API_KEY:-}
       # Embeddings: Strata qwen3-embedding-0.6b (OpenAI-compatible, 1024-dim).
-      # Values, not secrets. Unset in local dev -> local Xenova model (384-dim).
-      # On first boot with these set, embed_meta detects the MiniLM-384 ->
-      # qwen3-1024 mismatch, rebuilds memory_embeddings, and `memoria_reindex`
-      # backfills vectors for all memories.
-      - MEMORIA_EMBED_URL=http://192.168.1.97:8082/v1/embeddings
-      - MEMORIA_EMBED_MODEL=qwen3-embedding-0.6b
-      - MEMORIA_EMBED_DIM=1024
+      # Single source: .env (git-ignored, lives on the VM) — the CI eval step
+      # reads the same keys, so service and eval cannot drift. Hard-fail if
+      # unset: a missing key is a config error, not a silent fallback.
+      # On first boot after a model change, embed_meta detects the schema
+      # mismatch, rebuilds memory_embeddings, and `memoria_reindex` backfills.
+      - MEMORIA_EMBED_URL=${MEMORIA_EMBED_URL:?MEMORIA_EMBED_URL missing from .env}
+      - MEMORIA_EMBED_MODEL=${MEMORIA_EMBED_MODEL:?MEMORIA_EMBED_MODEL missing from .env}
+      - MEMORIA_EMBED_DIM=${MEMORIA_EMBED_DIM:?MEMORIA_EMBED_DIM missing from .env}
     volumes:
       - ./vault:/app/vault

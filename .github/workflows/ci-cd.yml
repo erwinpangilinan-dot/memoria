@@ -18,28 +18,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Guard — Strata embed config agrees (compose vs workflow)
-        # Two committed places hold the Strata embed config: docker-compose.yml
-        # (the service) and the Golden eval step below (the eval container).
-        # They MUST stay identical. Drift is destructive, not cosmetic: an eval
-        # run against different config than the service rewrites the live vector
-        # schema (embed_meta) with its own values while the service reverts it on
-        # boot — the live index oscillates until a reindex backfills, and recall
-        # degrades. This guard fails the run BEFORE eval and deploy if the two
-        # files ever disagree, so drift can never ship silently.
+      - name: Guard — VM .env carries the Strata embed config
+        # Single source: the VM's .env (git-ignored, lives on the VM) — the
+        # same file docker-compose.yml interpolates for the service and the
+        # eval step below reads. Committed files no longer carry these values,
+        # so drift is structurally impossible; this guard only fails fast if
+        # the .env itself is missing or lost a key (e.g. after a VM rebuild).
         run: |
-          extract() { grep -oE 'MEMORIA_EMBED_(URL|MODEL|DIM)=[^ ]+' "$1" | sort; }
-          compose_vals=$(extract docker-compose.yml)
-          workflow_vals=$(extract .github/workflows/ci-cd.yml)
-          if [ "$compose_vals" != "$workflow_vals" ]; then
-            echo "EMBED CONFIG DRIFT — docker-compose.yml and .github/workflows/ci-cd.yml disagree on MEMORIA_EMBED_* values."
-            echo "docker-compose.yml has:"; printf '%s\n' "$compose_vals"
-            echo "workflow has:"; printf '%s\n' "$workflow_vals"
-            echo "Update BOTH files and keep them identical, then re-run."
+          ENV_FILE=/home/memoria/Memory_Project/.env
+          if [ ! -f "$ENV_FILE" ]; then
+            echo "VM .env not found at $ENV_FILE — the service config source is missing."
+            echo "Restore it on 192.168.1.191 (see .env.example), then re-push."
             exit 1
           fi
-          echo "embed config in sync:"
-          printf '%s\n' "$compose_vals"
+          missing=0
+          for key in MEMORIA_EMBED_URL MEMORIA_EMBED_MODEL MEMORIA_EMBED_DIM; do
+            grep -q "^${key}=" "$ENV_FILE" || { echo "VM .env missing key: $key"; missing=1; }
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the missing keys to /home/memoria/Memory_Project/.env, then re-run."
+            exit 1
+          fi
+          echo "VM .env carries all three Strata embed keys."
 
       - name: Build eval image
         run: docker build -f packages/memoria-mcp/Dockerfile.eval -t memoria-eval:ci packages/memoria-mcp
@@ -52,17 +52,20 @@ jobs:
 
       - name: Golden eval (live vault + Strata)
         run: |
-          # Strata LAN config — NOT one place: docker-compose.yml carries the same
-          # values for the service. If Strata moves, update BOTH and keep them
-          # identical; the Guard step above fails the run on any drift.
+          # Strata LAN config — ONE source: the VM's .env (git-ignored), the
+          # same file docker-compose.yml interpolates for the service. Reading
+          # the same keys here makes eval-vs-service drift structurally
+          # impossible; the Guard step above verified all three exist.
+          ENV_FILE=/home/memoria/Memory_Project/.env
+          eval "$(grep -E '^MEMORIA_EMBED_(URL|MODEL|DIM)=' "$ENV_FILE")"
           docker run --rm \
             -v /home/memoria/Memory_Project/vault:/vault \
             -e MEMORIA_VAULT_PATH=/vault \
             -e MEMORIA_DB_PATH=/vault/.memoria/index.db \
             -e MEMORIA_EMBEDDINGS=auto \
-            -e MEMORIA_EMBED_URL=http://192.168.1.97:8082/v1/embeddings \
-            -e MEMORIA_EMBED_MODEL=qwen3-embedding-0.6b \
-            -e MEMORIA_EMBED_DIM=1024 \
+            -e MEMORIA_EMBED_URL="$MEMORIA_EMBED_URL" \
+            -e MEMORIA_EMBED_MODEL="$MEMORIA_EMBED_MODEL" \
+            -e MEMORIA_EMBED_DIM="$MEMORIA_EMBED_DIM" \
             memoria-eval:ci node scripts/eval-recall.js
 
       - name: Deploy (ff-only into VM checkout, then rebuild)
