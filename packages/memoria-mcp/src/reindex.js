@@ -29,6 +29,21 @@ export async function reindexVault(store) {
   let updated = 0;
   let skipped = 0;
   let embedded = 0;
+  // One unreachable embedding endpoint must not abort the whole sweep: count
+  // the failures, keep indexing, and report them honestly. A re-run backfills
+  // (memories without embeddings are re-embedded).
+  let embedErrors = 0;
+  let lastEmbedError = null;
+
+  const embedOrCount = async (id, content) => {
+    try {
+      await store.embedMemoryId(id, content);
+      embedded++;
+    } catch (err) {
+      embedErrors++;
+      lastEmbedError ??= err.message;
+    }
+  };
 
   for (const rel of files) {
     const parsed = parseVaultFile(join(vault, rel));
@@ -48,8 +63,7 @@ export async function reindexVault(store) {
         .run(parsed.id, parsed.type, parsed.content, parsed.importance, rel, parsed.created_at);
       const names = parsed.entities.length ? parsed.entities : extractEntities(parsed.content);
       store.linkEntities(parsed.id, names, parsed.created_at);
-      await store.embedMemoryId(parsed.id, parsed.content);
-      embedded++;
+      await embedOrCount(parsed.id, parsed.content);
       added++;
       continue;
     }
@@ -63,12 +77,10 @@ export async function reindexVault(store) {
         .run(parsed.type, parsed.content, parsed.importance, rel, parsed.created_at, parsed.id);
       const names = parsed.entities.length ? parsed.entities : extractEntities(parsed.content);
       store.linkEntities(parsed.id, names, parsed.created_at);
-      await store.embedMemoryId(parsed.id, parsed.content);
-      embedded++;
+      await embedOrCount(parsed.id, parsed.content);
       updated++;
     } else if (store.vectorsReady && !hasEmbedding(store.db, parsed.id)) {
-      await store.embedMemoryId(parsed.id, parsed.content);
-      embedded++;
+      await embedOrCount(parsed.id, parsed.content);
     }
   }
 
@@ -78,6 +90,8 @@ export async function reindexVault(store) {
     updated,
     skipped,
     embedded,
+    embed_errors: embedErrors,
+    ...(lastEmbedError ? { last_embed_error: lastEmbedError } : {}),
     indexed_ids: seen.size,
     ignored_patterns: patterns.length,
   };

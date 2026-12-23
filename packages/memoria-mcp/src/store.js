@@ -4,7 +4,14 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { extractEntities, normalizeEntity } from './entities.js';
 import { embedText } from './embed.js';
-import { EMBED_DIM, embedModel, embeddingsEnabled, embeddingsMode, nearDupSim } from './config.js';
+import {
+  embedDim,
+  embedModel,
+  embeddingsEnabled,
+  embeddingsMode,
+  embedUrl,
+  nearDupSim,
+} from './config.js';
 import { evaluateSalience } from './gate.js';
 import { appendDailyNote, ensureEntityPage, writeMemoryFile } from './vault.js';
 import { buildGraph } from './graph.js';
@@ -123,13 +130,32 @@ export class MemoryStore {
       };
     }
 
-    const dup = await this.recall(trimmed.split(/\s+/).slice(0, 8).join(' '), 1, memoryType);
+    // Best-effort duplicate check. recall() embeds the query side too, so an
+    // embedding outage makes this throw; storing must survive it — the failure
+    // is reported honestly via embedding_error from the embed below.
+    let dup = [];
+    try {
+      dup = await this.recall(trimmed.split(/\s+/).slice(0, 8).join(' '), 1, memoryType);
+    } catch {
+      dup = [];
+    }
     if (dup.length && dup[0].content.trim() === trimmed) {
       return { stored: false, duplicate: true, existing: this.formatRow(dup[0]) };
     }
 
     // Embed once; the vector is reused for the near-duplicate check and indexing.
-    const queryVector = this.vectorsReady ? await embedText(trimmed) : null;
+    // An unreachable embedding endpoint must not brick storing: the memory is
+    // saved without a vector (reindex backfills it later) and the failure is
+    // reported honestly on the result instead of being swallowed.
+    let queryVector = null;
+    let embedError = null;
+    if (this.vectorsReady) {
+      try {
+        queryVector = await embedText(trimmed);
+      } catch (err) {
+        embedError = err.message;
+      }
+    }
 
     // Near-duplicate: a highly-similar memory already exists, so roll it up
     // instead of inserting a near-identical copy. This is what collapses repeated
@@ -170,7 +196,7 @@ export class MemoryStore {
       .run(id, memoryType, trimmed, importance, vaultRel, createdAt);
 
     this.linkEntities(id, gate.entities, createdAt);
-    await this.embedMemoryId(id, trimmed, queryVector);
+    if (!embedError) await this.embedMemoryId(id, trimmed, queryVector);
 
     const daily_path =
       memoryType === 'episodic' ? appendDailyNote(this.vaultPath, memoryType, trimmed, vaultRel) : null;
@@ -189,6 +215,7 @@ export class MemoryStore {
       daily_path,
       entity_pages,
       created_at: createdAt,
+      ...(embedError ? { embedding_error: embedError } : {}),
     };
   }
 
@@ -234,7 +261,9 @@ export class MemoryStore {
       pool.set(row.id, { ...row, ...(pool.get(row.id) ?? {}), entity_match: true });
     }
     if (this.vectorsReady) {
-      const queryVector = await embedText(query);
+      // { query: true } marks the search-query side: HTTP mode adds the
+      // Qwen3 instruction prefix; stored documents embed raw.
+      const queryVector = await embedText(query, { query: true });
       if (queryVector) {
         for (const row of searchEmbeddings(this.db, queryVector, limit * 3, memoryType)) {
           pool.set(row.id, { ...(pool.get(row.id) || {}), ...row });
@@ -441,6 +470,8 @@ export class MemoryStore {
         enabled: this.vectorsReady,
         mode: embeddingsEnabled() ? embeddingsMode() : 'off',
         model: embedModel(),
+        dim: embedDim(),
+        url: embedUrl(),
         indexed: this.vectorsReady ? embeddingCount(this.db) : 0,
         error: this.vectorError ?? null,
       },

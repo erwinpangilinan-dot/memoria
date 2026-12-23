@@ -109,3 +109,172 @@ test('exact-content duplicates are still caught (existing behavior preserved)', 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// --- Strata qwen3 migration: embed_meta schema tracking + HTTP embedding ---
+
+function envTxn(overrides) {
+  const saved = {};
+  for (const [key, value] of Object.entries(overrides)) {
+    saved[key] = process.env[key];
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+  return () => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
+}
+
+test('embed_meta survives a matching-config reopen (vectors are not wiped)', async () => {
+  const restore = envTxn({ MEMORIA_EMBED_DIM: '8' }); // file-level mock mode stays on
+  const dir = mkdtempSync(join(tmpdir(), 'memoria-meta-'));
+  const dbPath = join(dir, 'vault', '.memoria', 'index.db');
+  const vault = join(dir, 'vault');
+  try {
+    const first = new MemoryStore(dbPath, vault);
+    const saved = await first.remember(
+      'The Strata embeddings service serves 1024-dim qwen3 vectors.',
+      'semantic',
+      'high'
+    );
+    assert.equal(saved.stored, true);
+    assert.equal(first.status().embeddings.indexed, 1);
+    const meta = first.db.prepare('SELECT embed_model, embed_dim FROM embed_meta').get();
+    assert.equal(meta.embed_dim, 8, 'first boot records the schema it built');
+    first.db.close();
+
+    const second = new MemoryStore(dbPath, vault); // same model+dim -> meta matches
+    assert.equal(second.status().embeddings.indexed, 1, 'a matching config must not wipe vectors');
+    assert.equal(second.status().embeddings.error, null);
+    second.db.close();
+  } finally {
+    restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a dim or model change auto-recreates memory_embeddings at the new schema', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'memoria-meta-'));
+  const dbPath = join(dir, 'vault', '.memoria', 'index.db');
+  const vault = join(dir, 'vault');
+  const savedDim = process.env.MEMORIA_EMBED_DIM;
+  const savedModel = process.env.MEMORIA_EMBED_MODEL;
+  try {
+    process.env.MEMORIA_EMBED_DIM = '8';
+    const first = new MemoryStore(dbPath, vault);
+    await first.remember('Nightly backups run at 2am UTC on the staging cluster.', 'semantic', 'high');
+    assert.equal(first.status().embeddings.indexed, 1);
+    first.db.close();
+
+    // Dim changed: the stale 8-dim vectors cannot live in a 16-dim table.
+    process.env.MEMORIA_EMBED_DIM = '16';
+    const second = new MemoryStore(dbPath, vault);
+    assert.equal(second.status().embeddings.indexed, 0, 'stale vectors are dropped, not misread');
+    assert.equal(second.status().embeddings.dim, 16);
+    const meta = second.db.prepare('SELECT embed_model, embed_dim FROM embed_meta').get();
+    assert.equal(meta.embed_dim, 16, 'embed_meta tracks the live schema');
+    second.db.close();
+
+    // Model changed (same dim): also stale -> meta updated to the new model.
+    process.env.MEMORIA_EMBED_MODEL = 'test-model-b';
+    const third = new MemoryStore(dbPath, vault);
+    const metaAfter = third.db.prepare('SELECT embed_model, embed_dim FROM embed_meta').get();
+    assert.equal(metaAfter.embed_model, 'test-model-b');
+    assert.equal(metaAfter.embed_dim, 16);
+    third.db.close();
+  } finally {
+    if (savedDim === undefined) delete process.env.MEMORIA_EMBED_DIM;
+    else process.env.MEMORIA_EMBED_DIM = savedDim;
+    if (savedModel === undefined) delete process.env.MEMORIA_EMBED_MODEL;
+    else process.env.MEMORIA_EMBED_MODEL = savedModel;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('status exposes the embedding endpoint, model and dim', () => {
+  const restore = envTxn({
+    MEMORIA_EMBEDDINGS: undefined, // auto mode, as in production
+    MEMORIA_EMBED_URL: 'http://embed.example/v1/embeddings',
+    MEMORIA_EMBED_MODEL: 'qwen3-embedding-0.6b',
+    MEMORIA_EMBED_DIM: '1024',
+  });
+  const dir = mkdtempSync(join(tmpdir(), 'memoria-status-'));
+  try {
+    const store = new MemoryStore(join(dir, 'vault', '.memoria', 'index.db'), join(dir, 'vault'));
+    const { embeddings } = store.status();
+    assert.equal(embeddings.url, 'http://embed.example/v1/embeddings');
+    assert.equal(embeddings.model, 'qwen3-embedding-0.6b');
+    assert.equal(embeddings.dim, 1024);
+    assert.equal(embeddings.enabled, true);
+    assert.equal(embeddings.error, null);
+    store.db.close();
+  } finally {
+    restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('remember survives an unreachable embedding endpoint (honest embedding_error)', async () => {
+  const restore = envTxn({
+    MEMORIA_EMBEDDINGS: undefined, // auto mode: HTTP path, not the file-level mock
+    MEMORIA_EMBED_URL: 'http://embed.example/v1/embeddings',
+    MEMORIA_EMBED_MODEL: 'qwen3-embedding-0.6b',
+  });
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new Error('connect ECONNREFUSED');
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'memoria-outage-'));
+  try {
+    const store = new MemoryStore(join(dir, 'vault', '.memoria', 'index.db'), join(dir, 'vault'));
+    const result = await store.remember(
+      'The backup schedule changed to nightly at 2am UTC.',
+      'semantic',
+      'high'
+    );
+    assert.equal(result.stored, true, 'an embedding outage must not brick storing');
+    assert.ok(
+      result.embedding_error.includes('http://embed.example/v1/embeddings'),
+      'the error names the failing endpoint'
+    );
+    assert.equal(store.status().embeddings.indexed, 0, 'no vector was stored');
+    assert.equal(store.status().total_memories, 1, 'the memory itself is safe');
+    store.db.close();
+  } finally {
+    globalThis.fetch = savedFetch;
+    restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('recall embeds queries with the prefix while documents embed raw', async () => {
+  const restore = envTxn({
+    MEMORIA_EMBEDDINGS: undefined,
+    MEMORIA_EMBED_URL: 'http://embed.example/v1/embeddings',
+    MEMORIA_EMBED_MODEL: 'qwen3-embedding-0.6b',
+    MEMORIA_EMBED_DIM: '2', // stub vectors are 2-dim; keep the table consistent
+  });
+  const savedFetch = globalThis.fetch;
+  const inputs = [];
+  globalThis.fetch = async (url, opts) => {
+    inputs.push(JSON.parse(opts.body).input);
+    return { ok: true, status: 200, json: async () => ({ data: [{ embedding: [1, 0] }] }), text: async () => '' };
+  };
+  const dir = mkdtempSync(join(tmpdir(), 'memoria-prefix-'));
+  try {
+    const store = new MemoryStore(join(dir, 'vault', '.memoria', 'index.db'), join(dir, 'vault'));
+    await store.remember('Nightly backups run at 2am UTC.', 'semantic', 'high');
+    await store.recall('backup schedule', 3);
+    // remember() ran a best-effort dedupe query first, then embedded the document.
+    assert.ok(inputs[0].startsWith('Instruct:'), 'the dedupe check embeds as a query');
+    assert.equal(inputs[1], 'Nightly backups run at 2am UTC.', 'the stored document embeds raw');
+    assert.ok(inputs[2].startsWith('Instruct:'), 'the recall query embeds as a query');
+    store.db.close();
+  } finally {
+    globalThis.fetch = savedFetch;
+    restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
