@@ -18,6 +18,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Guard — Strata embed config agrees (compose vs workflow)
+        # Two committed places hold the Strata embed config: docker-compose.yml
+        # (the service) and the Golden eval step below (the eval container).
+        # They MUST stay identical. Drift is destructive, not cosmetic: an eval
+        # run against different config than the service rewrites the live vector
+        # schema (embed_meta) with its own values while the service reverts it on
+        # boot — the live index oscillates until a reindex backfills, and recall
+        # degrades. This guard fails the run BEFORE eval and deploy if the two
+        # files ever disagree, so drift can never ship silently.
+        run: |
+          extract() { grep -oE 'MEMORIA_EMBED_(URL|MODEL|DIM)=[^ ]+' "$1" | sort; }
+          compose_vals=$(extract docker-compose.yml)
+          workflow_vals=$(extract .github/workflows/ci-cd.yml)
+          if [ "$compose_vals" != "$workflow_vals" ]; then
+            echo "EMBED CONFIG DRIFT — docker-compose.yml and .github/workflows/ci-cd.yml disagree on MEMORIA_EMBED_* values."
+            echo "docker-compose.yml has:"; printf '%s\n' "$compose_vals"
+            echo "workflow has:"; printf '%s\n' "$workflow_vals"
+            echo "Update BOTH files and keep them identical, then re-run."
+            exit 1
+          fi
+          echo "embed config in sync:"
+          printf '%s\n' "$compose_vals"
+
       - name: Build eval image
         run: docker build -f packages/memoria-mcp/Dockerfile.eval -t memoria-eval:ci packages/memoria-mcp
 
@@ -29,7 +52,9 @@ jobs:
 
       - name: Golden eval (live vault + Strata)
         run: |
-          # Strata LAN config — this is the ONE place to update if the endpoint moves.
+          # Strata LAN config — NOT one place: docker-compose.yml carries the same
+          # values for the service. If Strata moves, update BOTH and keep them
+          # identical; the Guard step above fails the run on any drift.
           docker run --rm \
             -v /home/memoria/Memory_Project/vault:/vault \
             -e MEMORIA_VAULT_PATH=/vault \
