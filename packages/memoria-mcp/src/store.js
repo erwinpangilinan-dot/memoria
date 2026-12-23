@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { extractEntities, normalizeEntity } from './entities.js';
 import { embedText } from './embed.js';
-import { EMBED_DIM, embedModel, embeddingsEnabled, embeddingsMode } from './config.js';
+import { EMBED_DIM, embedModel, embeddingsEnabled, embeddingsMode, nearDupSim } from './config.js';
 import { evaluateSalience } from './gate.js';
 import { appendDailyNote, ensureEntityPage, writeMemoryFile } from './vault.js';
 import { buildGraph } from './graph.js';
@@ -12,6 +12,7 @@ import { consolidate } from './consolidate.js';
 import { forgetMemories } from './forget.js';
 import { reindexVault } from './reindex.js';
 import {
+  distanceToCosine,
   embeddingCount,
   ensureVectorSchema,
   initVectorExtension,
@@ -127,6 +128,29 @@ export class MemoryStore {
       return { stored: false, duplicate: true, existing: this.formatRow(dup[0]) };
     }
 
+    // Embed once; the vector is reused for the near-duplicate check and indexing.
+    const queryVector = this.vectorsReady ? await embedText(trimmed) : null;
+
+    // Near-duplicate: a highly-similar memory already exists, so roll it up
+    // instead of inserting a near-identical copy. This is what collapses repeated
+    // auto-generated telemetry (same event, different timestamp/device/version)
+    // that exact-content dedupe cannot catch.
+    if (queryVector) {
+      const best = searchEmbeddings(this.db, queryVector, 1, memoryType)[0];
+      if (best && best.vector_distance != null) {
+        const sim = distanceToCosine(best.vector_distance);
+        if (sim >= nearDupSim()) {
+          return {
+            stored: false,
+            duplicate: true,
+            near_duplicate: true,
+            similarity: Math.round(sim * 1000) / 1000,
+            existing: this.formatRow(best),
+          };
+        }
+      }
+    }
+
     const id = randomUUID();
     const createdAt = new Date().toISOString();
     const vaultRel = writeMemoryFile(
@@ -146,7 +170,7 @@ export class MemoryStore {
       .run(id, memoryType, trimmed, importance, vaultRel, createdAt);
 
     this.linkEntities(id, gate.entities, createdAt);
-    await this.embedMemoryId(id, trimmed);
+    await this.embedMemoryId(id, trimmed, queryVector);
 
     const daily_path =
       memoryType === 'episodic' ? appendDailyNote(this.vaultPath, memoryType, trimmed, vaultRel) : null;
@@ -168,11 +192,11 @@ export class MemoryStore {
     };
   }
 
-  async embedMemoryId(id, content = null) {
+  async embedMemoryId(id, content = null, precomputedVector = null) {
     if (!this.vectorsReady) return;
     const row = this.db.prepare('SELECT rowid, content FROM memories WHERE id = ?').get(id);
     if (!row) return;
-    const vector = await embedText(content ?? row.content);
+    const vector = precomputedVector ?? (await embedText(content ?? row.content));
     if (vector) upsertEmbedding(this.db, row.rowid, vector);
   }
 
@@ -323,7 +347,7 @@ export class MemoryStore {
     const entityBoost = this.entityBoost(row.id, queryTokens);
     // Embeddings are L2-normalized, so cosine similarity = 1 - d^2 / 2.
     const hasVector = this.vectorsReady && row.vector_distance != null;
-    const vectorSim = hasVector ? Math.max(0, 1 - row.vector_distance ** 2 / 2) : 0;
+    const vectorSim = hasVector ? distanceToCosine(row.vector_distance) : 0;
     // A single shared word (e.g. "recipe" in "firmware_recipes") is not a real match:
     // keyword hits must cover at least half of the query's meaningful words.
     const terms = queryTokens.filter((t) => !STOPWORDS.has(t));

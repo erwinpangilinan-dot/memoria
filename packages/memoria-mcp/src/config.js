@@ -48,6 +48,19 @@ export function embedModel() {
   return process.env.MEMORIA_EMBED_MODEL || 'Xenova/all-MiniLM-L6-v2';
 }
 
+/**
+ * Cosine similarity at/above which a remembered memory is treated as a
+ * near-duplicate of an existing one and rolled up instead of inserted.
+ * Tunable because the right cutoff depends on the embedding model; 0.92 is a
+ * conservative start for all-MiniLM-L6-v2 (catches rephrased / same-event
+ * telemetry without over-merging distinct facts).
+ */
+export function nearDupSim() {
+  const raw = process.env.MEMORIA_NEAR_DUP_SIM;
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? parsed : 0.92;
+}
+
 export function llmBaseUrl() {
   return process.env.MEMORIA_LLM_BASE_URL || 'http://192.168.1.97:8081/v1';
 }

@@ -1,4 +1,3 @@
-import { pipeline } from '@xenova/transformers';
 import { EMBED_DIM, embedModel, embeddingsEnabled, embeddingsMode } from './config.js';
 
 let embedderPromise = null;
@@ -16,8 +15,11 @@ function mockEmbed(text, dim = EMBED_DIM) {
   return vec;
 }
 
-function getEmbedder() {
+async function getEmbedder() {
   if (!embedderPromise) {
+    // Lazy-load the native transformer runtime so mock/off modes (and hosts
+    // without onnxruntime) can import this module without paying for it.
+    const { pipeline } = await import('@xenova/transformers');
     embedderPromise = pipeline('feature-extraction', embedModel());
   }
   return embedderPromise;
