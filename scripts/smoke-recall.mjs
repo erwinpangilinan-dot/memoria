@@ -2,6 +2,12 @@
 // and check the recall gate end-to-end (negatives empty, positives hit).
 const BASE = process.env.MEMORIA_URL || 'http://192.168.1.191:8765/mcp';
 
+// A hung endpoint (accepts the connection, never responds) must not hang the
+// whole run: bound each call so initialize()'s retry budget can fire and the
+// script fails honestly instead of blocking the concurrency queue until the
+// job timeout. Same pattern as src/embed.js's httpEmbed.
+const CALL_TIMEOUT_MS = Number(process.env.MEMORIA_SMOKE_CALL_TIMEOUT_MS || 10_000);
+
 async function rpc(payload, sessionId) {
   const res = await fetch(BASE, {
     method: 'POST',
@@ -11,6 +17,7 @@ async function rpc(payload, sessionId) {
       ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   });
   const sid = res.headers.get('Mcp-Session-Id') || sessionId;
   const text = await res.text();
