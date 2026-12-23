@@ -77,7 +77,15 @@ CREATE TABLE IF NOT EXISTS memory_entities (
 const IMPORTANCE_WEIGHT = { high: 1, medium: 0.55, low: 0.25 };
 const VERSION = '0.5.0';
 // Vector hits below this cosine similarity are unrelated and never returned.
-const MIN_VECTOR_SIM = 0.3;
+// Recalibrated 0.3 -> 0.4 for the qwen3-1024 HTTP embeddings: unrelated text
+// in this vault clusters at ~0.30-0.35 (generic infra vocabulary pulls
+// "kubernetes cluster autoscaling" to 0.56 against cluster-setup records),
+// while every true golden-set match sits at >= 0.55.
+const MIN_VECTOR_SIM = 0.4;
+// A vector hit must also have lexical grounding: at least 30% of the query's
+// meaningful words present. Semantic-only hits on adjacent topics are noise
+// (golden-set negatives leak at coverage <= 0.25; true matches at >= 0.33).
+const MIN_VECTOR_COVERAGE = 0.3;
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'are', 'at', 'be', 'by', 'can', 'do', 'does', 'for', 'from', 'how',
   'i', 'in', 'is', 'it', 'me', 'my', 'of', 'on', 'or', 'the', 'to', 'what', 'which',
@@ -382,11 +390,17 @@ export class MemoryStore {
     const terms = queryTokens.filter((t) => !STOPWORDS.has(t));
     const words = new Set(row.content.toLowerCase().match(/\w+/g) || []);
     const coverage = terms.length ? terms.filter((t) => words.has(t)).length / terms.length : 0;
+    // Relevance needs lexical grounding on every path: an FTS hit must cover
+    // 60% of the query's meaningful words (2-of-4 incidental overlap like
+    // "python"+"list" scored bm25 top-1 against an unrelated MOP), and a
+    // vector hit must cover 30% (semantic-only hits on adjacent topics —
+    // "kubernetes cluster autoscaling" vs cluster-setup records at sim 0.56 —
+    // are noise). Entity matches and the LIKE fallback stay unconditional.
     const relevant =
-      (ftsNorm > 0 && coverage >= 0.5) ||
       entityBoost > 0 ||
       row.like_match === true ||
-      vectorSim >= MIN_VECTOR_SIM;
+      (ftsNorm > 0 && coverage >= 0.6) ||
+      (vectorSim >= MIN_VECTOR_SIM && coverage >= MIN_VECTOR_COVERAGE);
     const score = hasVector
       ? ftsNorm * 0.35 + entityBoost * 0.25 + vectorSim * 0.25 + recency * 0.1 + importance * 0.05
       : ftsNorm * 0.5 + entityBoost * 0.3 + recency * 0.12 + importance * 0.08;

@@ -27,6 +27,62 @@ test('distanceToCosine maps sqlite-vec L2 distance to cosine for unit vectors', 
   assert.equal(distanceToCosine(2), 0); // beyond the unit circle -> clamped to 0
 });
 
+test('relevance gate requires lexical grounding on both retrieval paths', () => {
+  const { dir, store } = makeStore();
+  try {
+    const distFor = (s) => Math.sqrt(2 * (1 - s)); // cosine -> sqlite-vec L2 distance
+
+    const tokens4 = ['alpha', 'beta', 'gamma', 'delta'];
+    const base = {
+      id: 'gate-test',
+      importance: 'medium',
+      created_at: new Date().toISOString(),
+    };
+
+    // 1. Keyword hit on incidental words only (the "python list comprehension"
+    //    leak: bm25 top-1, coverage 0.5, vector sim 0.31) — must be rejected.
+    const incidental = store.scoreRow(
+      { ...base, fts_raw: -1, vector_distance: distFor(0.31), like_match: false, content: 'alpha beta' },
+      tokens4, 1
+    );
+    assert.equal(incidental.relevant, false);
+
+    // 2. Semantic-only hit on an adjacent topic (the "kubernetes cluster
+    //    autoscaling" leak: vector sim 0.56, coverage 0.25) — must be rejected.
+    const semanticOnly = store.scoreRow(
+      { ...base, fts_raw: null, vector_distance: distFor(0.56), like_match: false, content: 'alpha' },
+      tokens4, 1
+    );
+    assert.equal(semanticOnly.relevant, false);
+
+    // 3. True match: strong vector AND real lexical grounding — kept.
+    const kept = store.scoreRow(
+      { ...base, fts_raw: null, vector_distance: distFor(0.56), like_match: false, content: 'alpha beta gamma' },
+      tokens4, 1
+    );
+    assert.equal(kept.relevant, true);
+
+    // 4. Lexical match with no vector in the pool: bm25 hit at exactly the
+    //    0.6 coverage floor — kept (floor is inclusive).
+    const tokens5 = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
+    const lexical = store.scoreRow(
+      { ...base, fts_raw: -0.5, vector_distance: null, like_match: false, content: 'alpha beta gamma' },
+      tokens5, 1
+    );
+    assert.equal(lexical.relevant, true);
+
+    // 5. LIKE fallback stays unconditional (pool-empty path).
+    const like = store.scoreRow(
+      { ...base, fts_raw: null, vector_distance: null, like_match: true, content: 'zzz' },
+      tokens4, 1
+    );
+    assert.equal(like.relevant, true);
+  } finally {
+    store.db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('nearDupSim defaults to 0.92 and falls back on invalid overrides', () => {
   const saved = process.env.MEMORIA_NEAR_DUP_SIM;
   try {
