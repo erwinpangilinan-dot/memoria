@@ -4,7 +4,14 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { extractEntities, normalizeEntity } from './entities.js';
 import { embedText } from './embed.js';
-import { EMBED_DIM, embedModel, embeddingsEnabled, embeddingsMode } from './config.js';
+import {
+  embedDim,
+  embedModel,
+  embeddingsEnabled,
+  embeddingsMode,
+  embedUrl,
+  nearDupSim,
+} from './config.js';
 import { evaluateSalience } from './gate.js';
 import { appendDailyNote, ensureEntityPage, writeMemoryFile } from './vault.js';
 import { buildGraph } from './graph.js';
@@ -12,6 +19,7 @@ import { consolidate } from './consolidate.js';
 import { forgetMemories } from './forget.js';
 import { reindexVault } from './reindex.js';
 import {
+  distanceToCosine,
   embeddingCount,
   ensureVectorSchema,
   initVectorExtension,
@@ -122,9 +130,51 @@ export class MemoryStore {
       };
     }
 
-    const dup = await this.recall(trimmed.split(/\s+/).slice(0, 8).join(' '), 1, memoryType);
+    // Best-effort duplicate check. recall() embeds the query side too, so an
+    // embedding outage makes this throw; storing must survive it — the failure
+    // is reported honestly via embedding_error from the embed below.
+    let dup = [];
+    try {
+      dup = await this.recall(trimmed.split(/\s+/).slice(0, 8).join(' '), 1, memoryType);
+    } catch {
+      dup = [];
+    }
     if (dup.length && dup[0].content.trim() === trimmed) {
       return { stored: false, duplicate: true, existing: this.formatRow(dup[0]) };
+    }
+
+    // Embed once; the vector is reused for the near-duplicate check and indexing.
+    // An unreachable embedding endpoint must not brick storing: the memory is
+    // saved without a vector (reindex backfills it later) and the failure is
+    // reported honestly on the result instead of being swallowed.
+    let queryVector = null;
+    let embedError = null;
+    if (this.vectorsReady) {
+      try {
+        queryVector = await embedText(trimmed);
+      } catch (err) {
+        embedError = err.message;
+      }
+    }
+
+    // Near-duplicate: a highly-similar memory already exists, so roll it up
+    // instead of inserting a near-identical copy. This is what collapses repeated
+    // auto-generated telemetry (same event, different timestamp/device/version)
+    // that exact-content dedupe cannot catch.
+    if (queryVector) {
+      const best = searchEmbeddings(this.db, queryVector, 1, memoryType)[0];
+      if (best && best.vector_distance != null) {
+        const sim = distanceToCosine(best.vector_distance);
+        if (sim >= nearDupSim()) {
+          return {
+            stored: false,
+            duplicate: true,
+            near_duplicate: true,
+            similarity: Math.round(sim * 1000) / 1000,
+            existing: this.formatRow(best),
+          };
+        }
+      }
     }
 
     const id = randomUUID();
@@ -146,7 +196,7 @@ export class MemoryStore {
       .run(id, memoryType, trimmed, importance, vaultRel, createdAt);
 
     this.linkEntities(id, gate.entities, createdAt);
-    await this.embedMemoryId(id, trimmed);
+    if (!embedError) await this.embedMemoryId(id, trimmed, queryVector);
 
     const daily_path =
       memoryType === 'episodic' ? appendDailyNote(this.vaultPath, memoryType, trimmed, vaultRel) : null;
@@ -165,14 +215,15 @@ export class MemoryStore {
       daily_path,
       entity_pages,
       created_at: createdAt,
+      ...(embedError ? { embedding_error: embedError } : {}),
     };
   }
 
-  async embedMemoryId(id, content = null) {
+  async embedMemoryId(id, content = null, precomputedVector = null) {
     if (!this.vectorsReady) return;
     const row = this.db.prepare('SELECT rowid, content FROM memories WHERE id = ?').get(id);
     if (!row) return;
-    const vector = await embedText(content ?? row.content);
+    const vector = precomputedVector ?? (await embedText(content ?? row.content));
     if (vector) upsertEmbedding(this.db, row.rowid, vector);
   }
 
@@ -210,7 +261,9 @@ export class MemoryStore {
       pool.set(row.id, { ...row, ...(pool.get(row.id) ?? {}), entity_match: true });
     }
     if (this.vectorsReady) {
-      const queryVector = await embedText(query);
+      // { query: true } marks the search-query side: HTTP mode adds the
+      // Qwen3 instruction prefix; stored documents embed raw.
+      const queryVector = await embedText(query, { query: true });
       if (queryVector) {
         for (const row of searchEmbeddings(this.db, queryVector, limit * 3, memoryType)) {
           pool.set(row.id, { ...(pool.get(row.id) || {}), ...row });
@@ -323,7 +376,7 @@ export class MemoryStore {
     const entityBoost = this.entityBoost(row.id, queryTokens);
     // Embeddings are L2-normalized, so cosine similarity = 1 - d^2 / 2.
     const hasVector = this.vectorsReady && row.vector_distance != null;
-    const vectorSim = hasVector ? Math.max(0, 1 - row.vector_distance ** 2 / 2) : 0;
+    const vectorSim = hasVector ? distanceToCosine(row.vector_distance) : 0;
     // A single shared word (e.g. "recipe" in "firmware_recipes") is not a real match:
     // keyword hits must cover at least half of the query's meaningful words.
     const terms = queryTokens.filter((t) => !STOPWORDS.has(t));
@@ -417,6 +470,8 @@ export class MemoryStore {
         enabled: this.vectorsReady,
         mode: embeddingsEnabled() ? embeddingsMode() : 'off',
         model: embedModel(),
+        dim: embedDim(),
+        url: embedUrl(),
         indexed: this.vectorsReady ? embeddingCount(this.db) : 0,
         error: this.vectorError ?? null,
       },

@@ -20,5 +20,13 @@ services:
       # Strata requires auth: key comes from the project .env (gitignored),
       # never committed. Empty -> no Authorization header sent.
       - MEMORIA_LLM_API_KEY=${MEMORIA_LLM_API_KEY:-}
+      # Embeddings: Strata qwen3-embedding-0.6b (OpenAI-compatible, 1024-dim).
+      # Values, not secrets. Unset in local dev -> local Xenova model (384-dim).
+      # On first boot with these set, embed_meta detects the MiniLM-384 ->
+      # qwen3-1024 mismatch, rebuilds memory_embeddings, and `memoria_reindex`
+      # backfills vectors for all memories.
+      - MEMORIA_EMBED_URL=http://192.168.1.97:8082/v1/embeddings
+      - MEMORIA_EMBED_MODEL=qwen3-embedding-0.6b
+      - MEMORIA_EMBED_DIM=1024
     volumes:
       - ./vault:/app/vault

@@ -1,5 +1,5 @@
 import { writeMemoryFile } from './vault.js';
-import { deleteMemory } from './forget.js';
+import { deleteMemory, removeVaultFile } from './forget.js';
 
 export function consolidate(store, { dry_run = true, min_age_days = 7 } = {}) {
   const actions = [];
@@ -68,7 +68,7 @@ export function consolidate(store, { dry_run = true, min_age_days = 7 } = {}) {
     if (act.action !== 'promote') continue;
 
     const row = store.db
-      .prepare('SELECT id, content, importance, created_at FROM memories WHERE id = ?')
+      .prepare('SELECT id, content, importance, vault_path, created_at FROM memories WHERE id = ?')
       .get(act.memory_id);
     if (!row) continue;
 
@@ -89,6 +89,12 @@ export function consolidate(store, { dry_run = true, min_age_days = 7 } = {}) {
       row.id,
       entities
     );
+    // Promote moves the file: the semantic copy is canonical. A surviving
+    // episodic twin makes every reindex rewrite and re-embed the same memory
+    // twice, and row type/created_at oscillate with scan order.
+    if (row.vault_path && row.vault_path !== vaultRel) {
+      removeVaultFile(store.vaultPath, row.vault_path);
+    }
     store.db
       .prepare(`UPDATE memories SET type = 'semantic', vault_path = ? WHERE id = ?`)
       .run(vaultRel, row.id);

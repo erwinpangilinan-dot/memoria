@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, mkdirSync, writeFileSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -172,6 +172,59 @@ test('consolidate dedupe deletes the vault file too (reindex cannot resurrect it
       1,
       'kept row must remain'
     );
+  } finally {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('consolidate promote moves the file: the episodic original is not left behind', () => {
+  const { dir, vault, db } = makeFixture();
+  try {
+    const id = randomUUID();
+    const created = '2026-08-02T01:11:22.769Z';
+    const content = 'Aged episode: the zebra-token rollout finished cleanly on staging.';
+    const oldRel = `Episodes/2026-08-02-aged-episode-${id.slice(0, 8)}.md`;
+    mkdirSync(join(vault, 'Episodes'), { recursive: true });
+    writeFileSync(
+      join(vault, oldRel),
+      `---\nid: ${id}\ntype: episodic\nimportance: medium\ncreated_at: ${created}\n---\n\n${content}\n`,
+      'utf8'
+    );
+    db.prepare(
+      'INSERT INTO memories (id, type, content, importance, vault_path, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(id, 'episodic', content, 'medium', oldRel, created);
+
+    const store = { db, vaultPath: vault };
+    const dry = consolidate(store, { dry_run: true });
+    assert.ok(
+      dry.actions.some((a) => a.action === 'promote' && a.memory_id === id),
+      'aged episodic memory must be flagged for promotion'
+    );
+
+    const result = consolidate(store, { dry_run: false });
+    assert.equal(result.applied, 1);
+
+    const row = db.prepare('SELECT type, vault_path FROM memories WHERE id = ?').get(id);
+    assert.equal(row.type, 'semantic', 'row is promoted in place');
+    assert.ok(row.vault_path.startsWith('Facts/'), 'canonical semantic path');
+    assert.ok(existsSync(join(vault, row.vault_path)), 'the semantic copy exists');
+    assert.ok(!existsSync(join(vault, oldRel)), 'the episodic original must be deleted');
+
+    // Exactly one file in the vault carries this id.
+    const carriers = [];
+    for (const dirName of ['Facts', 'Episodes']) {
+      const abs = join(vault, dirName);
+      if (!existsSync(abs)) continue;
+      for (const name of readdirSync(abs)) {
+        if (readFileSync(join(abs, name), 'utf8').includes(`id: ${id}`)) carriers.push(`${dirName}/${name}`);
+      }
+    }
+    assert.deepEqual(carriers, [row.vault_path], 'exactly one file per id — no duplicate twin');
+
+    // A second run must not promote it again.
+    const again = consolidate(store, { dry_run: false });
+    assert.equal(again.applied, 0, 'promotion is one-shot');
   } finally {
     db.close();
     rmSync(dir, { recursive: true, force: true });

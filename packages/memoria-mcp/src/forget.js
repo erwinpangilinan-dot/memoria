@@ -13,6 +13,23 @@ function preview(row) {
 }
 
 /**
+ * Delete one vault file, guarded against traversal outside the vault root.
+ * Returns whether a file was removed. Shared by deleteMemory() and the
+ * consolidate promote path, which moves a file and must not leave the
+ * original behind.
+ */
+export function removeVaultFile(vaultPath, rel) {
+  if (!rel) return false;
+  const abs = resolve(join(vaultPath, rel));
+  const root = resolve(vaultPath);
+  if (abs.startsWith(root + sep) && existsSync(abs)) {
+    rmSync(abs);
+    return true;
+  }
+  return false;
+}
+
+/**
  * Permanently delete one memory: the DB row (FTS and vector entries are cleaned
  * by their DELETE triggers), the entity links (the schema's ON DELETE CASCADE
  * is inert — PRAGMA foreign_keys is never enabled), and the vault markdown file
@@ -24,15 +41,7 @@ export function deleteMemory(db, vaultPath, id) {
   if (!row) return { id, status: 'not_found' };
   db.prepare('DELETE FROM memory_entities WHERE memory_id = ?').run(id);
   db.prepare('DELETE FROM memories WHERE id = ?').run(id);
-  let file_removed = false;
-  if (row.vault_path) {
-    const abs = resolve(join(vaultPath, row.vault_path));
-    const root = resolve(vaultPath);
-    if (abs.startsWith(root + sep) && existsSync(abs)) {
-      rmSync(abs);
-      file_removed = true;
-    }
-  }
+  const file_removed = removeVaultFile(vaultPath, row.vault_path);
   return { id, status: 'deleted', file_removed };
 }
 

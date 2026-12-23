@@ -48,6 +48,50 @@ export function embedModel() {
   return process.env.MEMORIA_EMBED_MODEL || 'Xenova/all-MiniLM-L6-v2';
 }
 
+/**
+ * Embedding vector dimension. 384 (all-MiniLM-L6-v2) is the local-Xenova
+ * fallback; the Strata qwen3-embedding-0.6b endpoint serves 1024 and is
+ * selected with MEMORIA_EMBED_DIM.
+ */
+export function embedDim() {
+  const parsed = Number(process.env.MEMORIA_EMBED_DIM);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : EMBED_DIM;
+}
+
+/**
+ * OpenAI-compatible embeddings endpoint (e.g. Strata's
+ * http://192.168.1.97:8082/v1/embeddings). When set, embeddings go through
+ * HTTP instead of the local Xenova runtime.
+ */
+export function embedUrl() {
+  return process.env.MEMORIA_EMBED_URL || null;
+}
+
+const DEFAULT_QUERY_PREFIX =
+  'Instruct: Given a search query, retrieve relevant memories\nQuery: ';
+
+/**
+ * Qwen3-Embedding is instruction-aware: the search-query side is prefixed
+ * with "Instruct: <task>\nQuery: " while stored documents embed raw.
+ * Override with MEMORIA_EMBED_QUERY_PREFIX; an empty string disables it.
+ */
+export function embedQueryPrefix() {
+  return process.env.MEMORIA_EMBED_QUERY_PREFIX ?? DEFAULT_QUERY_PREFIX;
+}
+
+/**
+ * Cosine similarity at/above which a remembered memory is treated as a
+ * near-duplicate of an existing one and rolled up instead of inserted.
+ * Tunable because the right cutoff depends on the embedding model; 0.92 is a
+ * conservative start for all-MiniLM-L6-v2 (catches rephrased / same-event
+ * telemetry without over-merging distinct facts).
+ */
+export function nearDupSim() {
+  const raw = process.env.MEMORIA_NEAR_DUP_SIM;
+  const parsed = raw ? Number(raw) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 1 ? parsed : 0.92;
+}
+
 export function llmBaseUrl() {
   return process.env.MEMORIA_LLM_BASE_URL || 'http://192.168.1.97:8081/v1';
 }
