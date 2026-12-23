@@ -1,0 +1,59 @@
+name: memoria CI/CD
+
+# Push-to-master only (no PR gating: solo repo, and a self-hosted runner
+# must not execute untrusted fork-PR code). One run at a time — never
+# cancel a run mid-deploy.
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: memoria-ci-cd
+  cancel-in-progress: false
+
+jobs:
+  test-eval-deploy-smoke:
+    runs-on: [self-hosted, memoria-vm]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build eval image
+        run: docker build -f packages/memoria-mcp/Dockerfile.eval -t memoria-eval:ci packages/memoria-mcp
+
+      - name: Unit tests
+        # Tests set MEMORIA_EMBEDDINGS=mock/off per file — no network, no model download.
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/packages/memoria-mcp/test:/app/test:ro" \
+            memoria-eval:ci node --test "test/**/*.test.js"
+
+      - name: Golden eval (live vault + Strata)
+        run: |
+          # Strata LAN config — this is the ONE place to update if the endpoint moves.
+          docker run --rm \
+            -v /home/memoria/Memory_Project/vault:/vault \
+            -e MEMORIA_VAULT_PATH=/vault \
+            -e MEMORIA_DB_PATH=/vault/.memoria/index.db \
+            -e MEMORIA_EMBEDDINGS=auto \
+            -e MEMORIA_EMBED_URL=http://192.168.1.97:8082/v1/embeddings \
+            -e MEMORIA_EMBED_MODEL=qwen3-embedding-0.6b \
+            -e MEMORIA_EMBED_DIM=1024 \
+            memoria-eval:ci node scripts/eval-recall.js
+
+      - name: Deploy (ff-only into VM checkout, then rebuild)
+        # The VM checkout carries two local tweaks (.cursor/mcp.json.example,
+        # systemd/memoria.service). If a push touches them, merge --ff-only
+        # refuses and this step goes red BEFORE the rebuild — old container
+        # keeps serving. Never force this.
+        run: |
+          git -C /home/memoria/Memory_Project fetch origin
+          git -C /home/memoria/Memory_Project merge --ff-only "$GITHUB_SHA"
+          cd /home/memoria/Memory_Project && docker compose up -d --build
+
+      - name: Smoke live MCP
+        # --network host so localhost:8765 is the VM's own service port.
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/scripts/smoke-recall.mjs:/tmp/smoke-recall.mjs:ro" \
+            -e MEMORIA_URL=http://localhost:8765/mcp \
+            memoria-eval:ci node /tmp/smoke-recall.mjs
