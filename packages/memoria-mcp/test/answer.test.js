@@ -72,6 +72,45 @@ test('unknown citation markers are dropped from citations', async () => {
   assert.ok(result.answer.includes('[1]'));
 });
 
+test('candidates map every [n] marker to its source memory, cited or not', async () => {
+  const log = [];
+  const store = stubStore(
+    {
+      'backup schedule': [
+        mem('m1', 'Backups run nightly at midnight.', 0.9),
+        mem('m2', 'Rotation keeps seven days of copies.', 0.7),
+        mem('m3', 'An uncited third memory.', 0.5),
+      ],
+    },
+    {},
+  );
+  const chat = stubChat(
+    '{"queries": ["backup schedule"]}',
+    'Backups run nightly [1]; rotation keeps seven days [2].',
+    log,
+  );
+  const result = await answer(store, 'How do nightly backups rotate?', { chat });
+  // All ranked candidates are exposed in marker order — the uncited m3 included.
+  assert.deepEqual(result.candidates, [
+    { id: 'm1', vault_path: 'vault/m1.md' },
+    { id: 'm2', vault_path: 'vault/m2.md' },
+    { id: 'm3', vault_path: 'vault/m3.md' },
+  ]);
+  // Each [n] in the answer resolves to candidates[n - 1], matching citations.
+  const markers = [...result.answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]));
+  assert.deepEqual(markers, [1, 2]);
+  assert.equal(result.candidates[markers[0] - 1].id, result.citations[0].id);
+  assert.equal(result.candidates[markers[1] - 1].id, result.citations[1].id);
+});
+
+test('no_results answers carry an empty candidates array', async () => {
+  const log = [];
+  const store = stubStore({}, {});
+  const chat = stubChat('{"queries": ["nothing here"]}', 'never', log);
+  const result = await answer(store, 'What is the airspeed of an unladen swallow?', { chat });
+  assert.deepEqual(result.candidates, []);
+});
+
 test('empty retrieval returns no_results without composing', async () => {
   const log = [];
   const store = stubStore({}, {});

@@ -216,6 +216,10 @@ export async function answer(store, question, options = {}) {
   return {
     question: trimmed,
     answer: answerText,
+    // candidates[n - 1] is the source memory behind the answer's [n] citation
+    // marker: the numbered memories passed to compose, in rank order, cited
+    // or not. Lets a client resolve [n] without re-running retrieval.
+    candidates: ranked.map((row) => ({ id: row.id, vault_path: row.vault_path })),
     citations,
     rounds,
     queries,
