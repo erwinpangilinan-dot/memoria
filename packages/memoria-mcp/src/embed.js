@@ -28,7 +28,14 @@ async function getEmbedder() {
   if (!embedderPromise) {
     // Lazy-load the native transformer runtime so mock/off modes (and hosts
     // without onnxruntime) can import this module without paying for it.
-    const { pipeline } = await import('@xenova/transformers');
+    const { pipeline, env } = await import('@xenova/transformers');
+    // The library caches downloaded models under its own package directory by
+    // default — inside the container that is the writable layer, lost on every
+    // recreation. MEMORIA_MODEL_CACHE (set by the Dockerfile, mounted as a
+    // named volume by docker-compose) moves the cache somewhere persistent so
+    // a redeploy does not re-download the model.
+    const cacheDir = process.env.MEMORIA_MODEL_CACHE;
+    if (cacheDir) env.cacheDir = cacheDir;
     embedderPromise = pipeline('feature-extraction', embedModel());
   }
   return embedderPromise;

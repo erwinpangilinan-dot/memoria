@@ -14,13 +14,17 @@ RUN npm ci --omit=dev
 COPY src ./src
 
 # Create default vault directories
-RUN mkdir -p /app/vault/.memoria
+RUN mkdir -p /app/vault/.memoria /app/.model-cache
 
 ENV NODE_ENV=production
 ENV MEMORIA_VAULT_PATH=/app/vault
 ENV MEMORIA_DB_PATH=/app/vault/.memoria/index.db
 ENV MEMORIA_HTTP_HOST=0.0.0.0
 ENV MEMORIA_HTTP_PORT=8765
+# Persistent home for the local Xenova embedding model (fallback when
+# MEMORIA_EMBED_URL is unset). docker-compose mounts a named volume here so
+# the download survives container recreation.
+ENV MEMORIA_MODEL_CACHE=/app/.model-cache
 
 EXPOSE 8765
 

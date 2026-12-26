@@ -28,6 +28,7 @@ npm run check --prefix packages/memoria-mcp
 | `MEMORIA_HTTP_HOST` | `127.0.0.1` |
 | `MEMORIA_HTTP_PORT` | `8765` |
 | `MEMORIA_HTTP_TOKEN` | unset (optional Bearer auth) |
+| `MEMORIA_MODEL_CACHE` | library default; the Docker image sets `/app/.model-cache` (persistent volume) |
 
 (`BRAIN_*` env vars still work as aliases.)
 
@@ -160,6 +161,7 @@ edits that are not indexed yet, since the index is treated as the source of trut
 | `MEMORIA_HTTP_HOST` | `127.0.0.1` |
 | `MEMORIA_HTTP_PORT` | `8765` |
 | `MEMORIA_HTTP_TOKEN` | unset (optional Bearer auth) |
+| `MEMORIA_MODEL_CACHE` | library default; the Docker image sets `/app/.model-cache` (persistent volume) |
 
 (`BRAIN_*` env vars still work as aliases.)
 

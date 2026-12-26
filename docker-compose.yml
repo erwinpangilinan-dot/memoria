@@ -29,5 +29,17 @@ services:
       - MEMORIA_EMBED_URL=${MEMORIA_EMBED_URL:?MEMORIA_EMBED_URL missing from .env}
       - MEMORIA_EMBED_MODEL=${MEMORIA_EMBED_MODEL:?MEMORIA_EMBED_MODEL missing from .env}
       - MEMORIA_EMBED_DIM=${MEMORIA_EMBED_DIM:?MEMORIA_EMBED_DIM missing from .env}
+      # Optional Bearer auth for /mcp, /recall, /answer, /remember, /graph
+      # (/health stays open). Sourced from the project .env like the keys above;
+      # empty -> the API stays open, so this line is safe to ship before the
+      # token exists. src/http.js enforces it whenever the var is set.
+      - MEMORIA_HTTP_TOKEN=${MEMORIA_HTTP_TOKEN:-}
     volumes:
       - ./vault:/app/vault
+      # Persists the local Xenova embedding-model download across container
+      # recreation (the fallback path when MEMORIA_EMBED_URL is unset; the
+      # Dockerfile points MEMORIA_MODEL_CACHE here).
+      - memoria-model-cache:/app/.model-cache
+
+volumes:
+  memoria-model-cache:
