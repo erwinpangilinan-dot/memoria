@@ -1,6 +1,9 @@
 // Deploy smoke test: speak MCP streamable-HTTP to the live memoria service
 // and check the recall gate end-to-end (negatives empty, positives hit).
 const BASE = process.env.MEMORIA_URL || 'http://192.168.1.191:8765/mcp';
+// Set once the service enforces Bearer auth (MEMORIA_HTTP_TOKEN in the VM .env,
+// passed through by docker-compose). Empty = open API, no header sent.
+const TOKEN = process.env.MEMORIA_HTTP_TOKEN || '';
 
 // A hung endpoint (accepts the connection, never responds) must not hang the
 // whole run: bound each call so initialize()'s retry budget can fire and the
@@ -15,6 +18,7 @@ async function rpc(payload, sessionId) {
       'Content-Type': 'application/json',
       Accept: 'application/json, text/event-stream',
       ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+      ...(TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {}),
     },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),

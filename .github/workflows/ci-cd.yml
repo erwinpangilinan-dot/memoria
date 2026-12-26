@@ -18,12 +18,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Guard — VM .env carries the Strata embed config
+      - name: Guard — VM .env carries the service config keys
         # Single source: the VM's .env (git-ignored, lives on the VM) — the
         # same file docker-compose.yml interpolates for the service and the
         # eval step below reads. Committed files no longer carry these values,
         # so drift is structurally impossible; this guard only fails fast if
         # the .env itself is missing or lost a key (e.g. after a VM rebuild).
+        # MEMORIA_HTTP_TOKEN is required so an unauthenticated API can never
+        # silently come back on a redeploy (empty value = open API).
         run: |
           ENV_FILE=/home/memoria/Memory_Project/.env
           if [ ! -f "$ENV_FILE" ]; then
@@ -32,14 +34,14 @@ jobs:
             exit 1
           fi
           missing=0
-          for key in MEMORIA_EMBED_URL MEMORIA_EMBED_MODEL MEMORIA_EMBED_DIM; do
-            grep -q "^${key}=" "$ENV_FILE" || { echo "VM .env missing key: $key"; missing=1; }
+          for key in MEMORIA_EMBED_URL MEMORIA_EMBED_MODEL MEMORIA_EMBED_DIM MEMORIA_HTTP_TOKEN; do
+            grep -q "^${key}=." "$ENV_FILE" || { echo "VM .env missing (or empty) key: $key"; missing=1; }
           done
           if [ "$missing" -ne 0 ]; then
             echo "Add the missing keys to /home/memoria/Memory_Project/.env, then re-run."
             exit 1
           fi
-          echo "VM .env carries all three Strata embed keys."
+          echo "VM .env carries all service config keys (embed + HTTP token)."
 
       - name: Build eval image
         run: docker build -f packages/memoria-mcp/Dockerfile.eval -t memoria-eval:ci packages/memoria-mcp
@@ -80,8 +82,13 @@ jobs:
 
       - name: Smoke live MCP
         # --network host so localhost:8765 is the VM's own service port.
+        # The token comes from the same VM .env the service was built from;
+        # empty would 401 — the Guard step above already failed the run then.
         run: |
+          ENV_FILE=/home/memoria/Memory_Project/.env
+          eval "$(grep -E '^MEMORIA_HTTP_TOKEN=' "$ENV_FILE")"
           docker run --rm --network host \
             -v "$GITHUB_WORKSPACE/scripts/smoke-recall.mjs:/tmp/smoke-recall.mjs:ro" \
             -e MEMORIA_URL=http://localhost:8765/mcp \
+            -e MEMORIA_HTTP_TOKEN="${MEMORIA_HTTP_TOKEN:-}" \
             memoria-eval:ci node /tmp/smoke-recall.mjs
