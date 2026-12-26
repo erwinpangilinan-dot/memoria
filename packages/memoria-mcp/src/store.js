@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { extractEntities, normalizeEntity } from './entities.js';
+import { extractEntitiesForDocument, normalizeEntity } from './entities.js';
 import { embedText } from './embed.js';
 import {
   embedDim,
@@ -116,7 +116,7 @@ export class MemoryStore {
     if (linked > 0) return;
     const rows = this.db.prepare('SELECT id, content, created_at FROM memories').all();
     for (const row of rows) {
-      this.linkEntities(row.id, extractEntities(row.content), row.created_at);
+      this.linkEntities(row.id, extractEntitiesForDocument(row.content), row.created_at);
     }
   }
 

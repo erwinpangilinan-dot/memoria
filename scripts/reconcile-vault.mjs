@@ -39,7 +39,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { extractEntities, normalizeEntity } from '../packages/memoria-mcp/src/entities.js';
+import { extractEntitiesForDocument, normalizeEntity } from '../packages/memoria-mcp/src/entities.js';
 import { ENTITY_DIR, entityPageRel, memoryFileRel } from '../packages/memoria-mcp/src/vault.js';
 
 const args = process.argv.slice(2);
@@ -64,17 +64,14 @@ if (!existsSync(dbFile)) {
   process.exit(1);
 }
 
-/** Bulk machine-generated documents carry curated [[wikilinks]]; do not guess on top of them. */
-function isBulkDocument(content) {
-  return content.startsWith('[MOP] ');
-}
-
 function escapeRegExp(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function entitiesFor(content) {
-  const names = extractEntities(content, { inferTitleCase: !isBulkDocument(content) });
+  // Bulk [MOP] documents carry curated entities; the shared helper suppresses
+  // Title Case inference for them (same rule reindex and backfill use).
+  const names = extractEntitiesForDocument(content);
   // Established names stay linked wherever they are mentioned, so tightening the
   // rules does not silently strip real entities out of documents already stored.
   for (const name of keep) {

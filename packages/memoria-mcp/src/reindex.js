@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { extractEntities } from './entities.js';
+import { extractEntitiesForDocument } from './entities.js';
 import { isIgnored, loadIgnorePatterns } from './ignore.js';
 import { parseVaultFile } from './vault.js';
 import { hasEmbedding } from './vectors.js';
@@ -61,7 +61,7 @@ export async function reindexVault(store) {
            VALUES (?, ?, ?, ?, ?, ?)`
         )
         .run(parsed.id, parsed.type, parsed.content, parsed.importance, rel, parsed.created_at);
-      const names = parsed.entities.length ? parsed.entities : extractEntities(parsed.content);
+      const names = parsed.entities.length ? parsed.entities : extractEntitiesForDocument(parsed.content);
       store.linkEntities(parsed.id, names, parsed.created_at);
       await embedOrCount(parsed.id, parsed.content);
       added++;
@@ -75,7 +75,7 @@ export async function reindexVault(store) {
            WHERE id = ?`
         )
         .run(parsed.type, parsed.content, parsed.importance, rel, parsed.created_at, parsed.id);
-      const names = parsed.entities.length ? parsed.entities : extractEntities(parsed.content);
+      const names = parsed.entities.length ? parsed.entities : extractEntitiesForDocument(parsed.content);
       store.linkEntities(parsed.id, names, parsed.created_at);
       await embedOrCount(parsed.id, parsed.content);
       updated++;

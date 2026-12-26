@@ -15,6 +15,9 @@ const MAX_INFERRED_WORDS = 4;
 
 // Function words and imperative verbs that show up capitalized at the start of a
 // sentence, heading, or list item. Trimmed from the edges of an inferred phrase.
+// Groups below the first two were harvested from a live-vault reconcile dry-run
+// (2026-12-26): the junk it created was calendar fragments, action-verb labels,
+// and generic table nouns.
 const STOPWORDS = new Set([
   'a', 'an', 'the', 'this', 'that', 'these', 'those', 'it', 'its',
   'and', 'or', 'but', 'if', 'when', 'then', 'than', 'while', 'once',
@@ -28,6 +31,18 @@ const STOPWORDS = new Set([
   'run', 'runs', 'start', 'stop', 'set', 'get', 'make', 'see', 'note', 'notes',
   'use', 'used', 'using', 'please', 'required', 'optional', 'example', 'examples',
   'purpose', 'summary', 'overview', 'step', 'steps', 'triggers', 'entities',
+  // Calendar words: "Friday America/New_York", "March Update" — never entity names.
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
+  'january', 'february', 'april', 'june', 'july', 'august',
+  'september', 'october', 'november', 'december',
+  // Action verbs / gerunds that lead or trail Title Case fragments
+  // ("Direct Samsung Change Version", "Uses Playwright", "Precheck Failed").
+  'direct', 'locate', 'reboot', 'disable', 'convert', 'testing', 'uses',
+  'failed', 'pending', 'running', 'completed', 'cancelled', 'new',
+  // Generic table/document nouns that pad fragments ("Cell Num Excel",
+  // "Log Location", "Work Order Result", "Title Case").
+  'num', 'excel', 'location', 'result', 'item', 'task', 'snippet',
+  'change', 'version', 'case', 'standard', 'time',
 ]);
 
 export function normalizeEntity(name) {
@@ -91,4 +106,19 @@ export function extractEntities(content, { inferTitleCase = true } = {}) {
 
 export function hasSalienceSignals(content) {
   return SIGNAL_RE.test(content);
+}
+
+/** Bulk machine-generated documents (MOP ingest) carry curated entities. */
+export function isBulkDocument(content) {
+  return String(content ?? '').startsWith('[MOP] ');
+}
+
+/**
+ * Extraction for stored content, used by every fallback re-extraction path
+ * (reindex, entity backfill, vault reconcile) where the caller cannot pass an
+ * infer_entities flag: bulk documents keep their curated frontmatter entities
+ * and never get Title Case inference, ordinary notes infer as usual.
+ */
+export function extractEntitiesForDocument(content) {
+  return extractEntities(content, { inferTitleCase: !isBulkDocument(content) });
 }
